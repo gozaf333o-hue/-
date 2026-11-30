@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">صدى القرآن</string>
+    <string name="dedication_title">صدقة جارية</string>
+    <string name="designer_credit">تصميم يوسف ناصر حمدان الأحمدي - صدقة جارية عني وعن والديّ وعن أخي بندر ناصر وعن الشيخين ابن باز وابن عثيمين رحمهما الله</string>
+    <string name="designer_short_credit">تصميم: يوسف ناصر حمدان الأحمدي</string>
+    <string name="designer_phone">0565911517</string>
+    <string name="designer_email">uuuo333@gmail.com</string>
+    <string name="door_open_prompt">اضغط لفتح الباب والدخول</string>
+    <string name="tab_echo">القرآن والصدى</string>
+    <string name="tab_reciters">القراء</string>
+    <string name="tab_noor">نور على الدرب</string>
+    <string name="tab_reminders">المؤقت</string>
+    <string name="tab_adhan">الأذان</string>
+    <string name="share_app_title">مشاركة التطبيق</string>
+    <string name="notif_channel_ayah_name">إشعارات الآيات والأحاديث والفوائد</string>
+    <string name="notif_channel_ayah_desc">تنبيهات دورية بآيات قرآنية وأحاديث نبوية وفوائد من أقوال ابن باز وابن عثيمين</string>
+    <string name="notif_channel_adhan_name">تنبيهات الأذان</string>
+    <string name="notif_channel_adhan_desc">تنبيهات مواقيت الصلاة مع حديث شريف قبل الأذان</string>
+    <string name="door_designer_header">تصميم : يوسف ناصر حمدان الأحمدي (صدقة جارية)</string>
+    <string name="door_brother_dedication">صدقة جارية عن أخي بندر ناصر</string>
+    <string name="door_dev_duration">تم عمل هذا التطبيق خلال ثلاثة أيام</string>
+    <string name="door_contact_phones">للتواصل: 0565911517  •  0565911414</string>
+    <string name="door_no_modification_notice">لا يمكن التعديل على البرنامج أو تطويره</string>
+    <string name="door_services_promo">لتصميم موقع أو برنامج أو للذكاء الاصطناعي أو متجر إلكتروني أو تطبيق تواصلوا معنا</string>
+    <string name="door_downloads_headline">تم تحميل التطبيق أكثر من 4,000,000 مرة</string>
+    <string name="door_salawat_title">قبل أن نبدأ.. صلّوا على النبي ﷺ</string>
+    <string name="door_salawat_body">اللهم صلِّ وسلم على نبينا محمد</string>
+</resources>
