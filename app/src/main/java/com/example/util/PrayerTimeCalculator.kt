@@ -58,12 +58,12 @@ object PrayerTimeCalculator {
     private fun sunAngleTime(jd: Double, lat: Double, angle: Double, ccw: Boolean): Double {
         val (decl, eqT) = sunPosition(jd)
         val noon = fixHour(12.0 - eqT)
-        val t = radToDeg(
-            acos(
-                (-sin(degToRad(angle)) - sin(degToRad(decl)) * sin(degToRad(lat))) /
-                    (cos(degToRad(decl)) * cos(degToRad(lat)))
-            )
-        ) / 15.0
+        val denom = (cos(degToRad(decl)) * cos(degToRad(lat))).let {
+            if (kotlin.math.abs(it) < 1e-6) 1e-6 else it
+        }
+        val cosVal = ((-sin(degToRad(angle)) - sin(degToRad(decl)) * sin(degToRad(lat))) / denom)
+            .coerceIn(-1.0, 1.0)
+        val t = radToDeg(acos(cosVal)) / 15.0
         return noon + if (ccw) -t else t
     }
 
@@ -71,12 +71,12 @@ object PrayerTimeCalculator {
         val (decl, eqT) = sunPosition(jd)
         val noon = fixHour(12.0 - eqT)
         val angle = -radToDeg(atan(1.0 / (1.0 + tan(degToRad(kotlin.math.abs(lat - decl))))))
-        val t = radToDeg(
-            acos(
-                (-sin(degToRad(angle)) - sin(degToRad(decl)) * sin(degToRad(lat))) /
-                    (cos(degToRad(decl)) * cos(degToRad(lat)))
-            )
-        ) / 15.0
+        val denom = (cos(degToRad(decl)) * cos(degToRad(lat))).let {
+            if (kotlin.math.abs(it) < 1e-6) 1e-6 else it
+        }
+        val cosVal = ((-sin(degToRad(angle)) - sin(degToRad(decl)) * sin(degToRad(lat))) / denom)
+            .coerceIn(-1.0, 1.0)
+        val t = radToDeg(acos(cosVal)) / 15.0
         return noon + t
     }
 
@@ -180,10 +180,24 @@ object PrayerTimeCalculator {
         val r = 6371.0
         val dLat = degToRad(21.422487 - latitude)
         val dLon = degToRad(39.826206 - longitude)
-        val a = sin(dLat / 2) * sin(dLat / 2) +
+        val a = (sin(dLat / 2) * sin(dLat / 2) +
             cos(degToRad(latitude)) * cos(degToRad(21.422487)) *
-            sin(dLon / 2) * sin(dLon / 2)
-        val c = 2 * atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))
+            sin(dLon / 2) * sin(dLon / 2)).coerceIn(0.0, 1.0)
+        val c = 2 * atan2(kotlin.math.sqrt(a), kotlin.math.sqrt((1 - a).coerceAtLeast(0.0)))
         return (r * c).toInt()
+    }
+
+    fun qiblaArrowAngleDegrees(qiblaBearingDeg: Double, deviceHeadingDeg: Double): Double {
+        return fixAngle(qiblaBearingDeg - deviceHeadingDeg)
+    }
+
+    fun isFacingQibla(
+        qiblaBearingDeg: Double,
+        deviceHeadingDeg: Double,
+        toleranceDeg: Double = 8.0
+    ): Boolean {
+        val diff = fixAngle(qiblaBearingDeg - deviceHeadingDeg)
+        val shortest = if (diff > 180.0) 360.0 - diff else diff
+        return shortest <= toleranceDeg
     }
 }

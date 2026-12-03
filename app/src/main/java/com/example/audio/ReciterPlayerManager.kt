@@ -2,6 +2,8 @@ package com.example.audio
 
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.audiofx.LoudnessEnhancer
+import com.example.data.OfflineQuranAudioStore
 import com.example.data.QuranCatalog
 import com.example.model.Reciter
 import com.example.model.SurahMetadata
@@ -19,18 +21,33 @@ data class ReciterPlaybackState(
     val currentSurah: SurahMetadata? = null,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
+    val isPlayingOffline: Boolean = false,
     val positionMs: Int = 0,
     val durationMs: Int = 0,
     val errorMessage: String? = null
 )
 
-class ReciterPlayerManager(private val scope: CoroutineScope) {
+class ReciterPlayerManager(
+    private val scope: CoroutineScope,
+    private val offlineAudioStore: OfflineQuranAudioStore? = null
+) {
 
     private val _state = MutableStateFlow(ReciterPlaybackState())
     val state: StateFlow<ReciterPlaybackState> = _state.asStateFlow()
 
     private var mediaPlayer: MediaPlayer? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
     private var progressJob: Job? = null
+    private var volumeBoostPercent: Int = AppVolumeBoostController.DEFAULT_BOOST_PERCENT
+
+    fun setVolumeBoostPercent(percent: Int) {
+        volumeBoostPercent = AppVolumeBoostController.clampPercent(percent)
+        loudnessEnhancer = AppVolumeBoostController.applyToMediaPlayer(
+            player = mediaPlayer,
+            existingEnhancer = loudnessEnhancer,
+            percent = volumeBoostPercent
+        )
+    }
 
     fun selectReciter(reciter: Reciter) {
         val currentSurah = _state.value.currentSurah
@@ -43,12 +60,43 @@ class ReciterPlayerManager(private val scope: CoroutineScope) {
 
     fun playSurah(reciter: Reciter, surah: SurahMetadata) {
         releasePlayer()
-        val url = reciter.audioUrlForSurah(surah.number)
+        val localFile = offlineAudioStore?.getLocalFileIfReady(reciter.id, surah.number)
+        if (localFile != null) {
+            startMediaPlayer(
+                reciter = reciter,
+                surah = surah,
+                dataSource = localFile.absolutePath,
+                isOffline = true,
+                allowOfflineFallback = false
+            )
+            return
+        }
+
+        // Stream online and silently cache for future offline playback
+        val remoteUrl = reciter.audioUrlForSurah(surah.number)
+        startMediaPlayer(
+            reciter = reciter,
+            surah = surah,
+            dataSource = remoteUrl,
+            isOffline = false,
+            allowOfflineFallback = true
+        )
+        offlineAudioStore?.autoCacheInBackground(reciter, surah)
+    }
+
+    private fun startMediaPlayer(
+        reciter: Reciter,
+        surah: SurahMetadata,
+        dataSource: String,
+        isOffline: Boolean,
+        allowOfflineFallback: Boolean
+    ) {
         _state.value = _state.value.copy(
             selectedReciter = reciter,
             currentSurah = surah,
-            isBuffering = true,
+            isBuffering = !isOffline,
             isPlaying = false,
+            isPlayingOffline = isOffline,
             positionMs = 0,
             durationMs = 0,
             errorMessage = null
@@ -62,12 +110,18 @@ class ReciterPlayerManager(private val scope: CoroutineScope) {
                         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                         .build()
                 )
-                setDataSource(url)
+                setDataSource(dataSource)
                 setOnPreparedListener { mp ->
+                    loudnessEnhancer = AppVolumeBoostController.applyToMediaPlayer(
+                        player = mp,
+                        existingEnhancer = loudnessEnhancer,
+                        percent = volumeBoostPercent
+                    )
                     mp.start()
                     _state.value = _state.value.copy(
                         isBuffering = false,
                         isPlaying = true,
+                        isPlayingOffline = isOffline,
                         durationMs = mp.duration.coerceAtLeast(0),
                         errorMessage = null
                     )
@@ -78,10 +132,25 @@ class ReciterPlayerManager(private val scope: CoroutineScope) {
                     playNextSurah()
                 }
                 setOnErrorListener { _, _, _ ->
+                    if (allowOfflineFallback) {
+                        val fallback = offlineAudioStore?.findAnyOfflineReciterForSurah(surah.number)
+                        if (fallback != null) {
+                            releasePlayer()
+                            startMediaPlayer(
+                                reciter = fallback.first,
+                                surah = surah,
+                                dataSource = fallback.second.absolutePath,
+                                isOffline = true,
+                                allowOfflineFallback = false
+                            )
+                            return@setOnErrorListener true
+                        }
+                    }
                     _state.value = _state.value.copy(
                         isBuffering = false,
                         isPlaying = false,
-                        errorMessage = "تعذر تحميل التلاوة. تحقق من الاتصال بالإنترنت."
+                        isPlayingOffline = false,
+                        errorMessage = "لا يوجد اتصال بالإنترنت ولم يتم تنزيل السورة بعد. قم بتنزيل السور للاستماع بدون نت."
                     )
                     true
                 }
@@ -89,9 +158,23 @@ class ReciterPlayerManager(private val scope: CoroutineScope) {
             }
             mediaPlayer = player
         } catch (e: Exception) {
+            if (allowOfflineFallback) {
+                val fallback = offlineAudioStore?.findAnyOfflineReciterForSurah(surah.number)
+                if (fallback != null) {
+                    startMediaPlayer(
+                        reciter = fallback.first,
+                        surah = surah,
+                        dataSource = fallback.second.absolutePath,
+                        isOffline = true,
+                        allowOfflineFallback = false
+                    )
+                    return
+                }
+            }
             _state.value = _state.value.copy(
                 isBuffering = false,
                 isPlaying = false,
+                isPlayingOffline = false,
                 errorMessage = "خطأ في تشغيل الصوت: ${e.localizedMessage ?: ""}"
             )
         }
@@ -105,13 +188,20 @@ class ReciterPlayerManager(private val scope: CoroutineScope) {
             return
         }
         if (_state.value.isBuffering) return
-        if (mp.isPlaying) {
-            mp.pause()
+        val currentlyPlaying = runCatching { mp.isPlaying }.getOrDefault(false)
+        if (currentlyPlaying) {
+            runCatching { mp.pause() }
             _state.value = _state.value.copy(isPlaying = false)
         } else {
-            mp.start()
-            _state.value = _state.value.copy(isPlaying = true)
-            startProgressTicker()
+            val started = runCatching { mp.start(); true }.getOrDefault(false)
+            if (started) {
+                _state.value = _state.value.copy(isPlaying = true)
+                startProgressTicker()
+            } else {
+                val s = _state.value
+                val surah = s.currentSurah ?: QuranCatalog.surahs.first()
+                playSurah(s.selectedReciter, surah)
+            }
         }
     }
 
@@ -125,22 +215,24 @@ class ReciterPlayerManager(private val scope: CoroutineScope) {
     fun playNextSurah() {
         val current = _state.value.currentSurah ?: return
         val nextNumber = if (current.number < 114) current.number + 1 else 1
-        val nextSurah = QuranCatalog.surahs.first { it.number == nextNumber }
+        val nextSurah = QuranCatalog.surahs.firstOrNull { it.number == nextNumber } ?: QuranCatalog.surahs.first()
         playSurah(_state.value.selectedReciter, nextSurah)
     }
 
     fun playPreviousSurah() {
         val current = _state.value.currentSurah ?: return
         val prevNumber = if (current.number > 1) current.number - 1 else 114
-        val prevSurah = QuranCatalog.surahs.first { it.number == prevNumber }
+        val prevSurah = QuranCatalog.surahs.firstOrNull { it.number == prevNumber } ?: QuranCatalog.surahs.first()
         playSurah(_state.value.selectedReciter, prevSurah)
     }
 
     fun stop() {
         releasePlayer()
         _state.value = _state.value.copy(
+            currentSurah = null,
             isPlaying = false,
             isBuffering = false,
+            isPlayingOffline = false,
             positionMs = 0,
             durationMs = 0
         )
@@ -157,13 +249,15 @@ class ReciterPlayerManager(private val scope: CoroutineScope) {
                         durationMs = mp.duration.coerceAtLeast(0)
                     )
                 }
-                delay(500)
+                delay(1000)
             }
         }
     }
 
     private fun releasePlayer() {
         progressJob?.cancel()
+        AppVolumeBoostController.releaseEnhancer(loudnessEnhancer)
+        loudnessEnhancer = null
         runCatching {
             mediaPlayer?.stop()
         }

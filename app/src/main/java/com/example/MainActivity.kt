@@ -28,24 +28,36 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.CellTower
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DoorFront
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.HistoryEdu
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mosque
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Terrain
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WbTwilight
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
@@ -88,10 +100,12 @@ import com.example.model.AppTab
 import com.example.model.EncyclopediaSection
 import com.example.notifications.NotificationHelper
 import com.example.ui.MainViewModel
+import com.example.ui.components.AppDocumentationSheet
 import com.example.ui.components.DedicationAndShareSheet
 import com.example.ui.components.DoorIntroOverlay
 import com.example.ui.components.LanguagePickerSheet
-import com.example.ui.components.shareAppLink
+import com.example.ui.components.VolumeBoostControlCard
+import com.example.ui.components.copyDirectAppDownloadLink
 import com.example.ui.screens.EchoStudioScreen
 import com.example.ui.screens.EncyclopediaHubScreen
 import com.example.ui.screens.LuhaidanFawzanScreen
@@ -110,10 +124,13 @@ import com.example.ui.theme.SanctuaryGold
 import com.example.ui.theme.SanctuaryGoldBright
 import com.example.ui.theme.SanctuaryIvory
 import com.example.ui.theme.SanctuarySage
+import com.example.util.AppDeepLinkRouter
 import kotlinx.coroutines.launch
+import java.text.NumberFormat
+import java.util.Locale
 
-// متغير ثابت لرابط تحميل التطبيق — يمكنك استبداله برابط التحميل الخاص بك لاحقاً بكل سهولة
-const val APP_DOWNLOAD_URL = "https://ais-pre-yxxkcmyymihj5sxsukowho-746740838176.europe-west2.run.app"
+// الرابط الحقيقي للتطبيق للمشاركة والباركود
+const val APP_DOWNLOAD_URL = AppDeepLinkRouter.REAL_APP_SHARE_URL
 
 class MainActivity : ComponentActivity() {
 
@@ -150,6 +167,21 @@ class MainActivity : ComponentActivity() {
             viewModel.openDoor()
             viewModel.selectTab(AppTab.PRAYER_REMINDERS)
             viewModel.testHadithThenAdhan(adhanPrayer)
+            return
+        }
+        val openTabRoute = intent?.getStringExtra(NotificationHelper.EXTRA_OPEN_TAB)
+        if (!openTabRoute.isNullOrBlank()) {
+            val targetTab = AppTab.entries.firstOrNull { it.route == openTabRoute }
+            if (targetTab != null) {
+                viewModel.openDoor()
+                viewModel.selectTab(targetTab)
+                return
+            }
+        }
+        if (intent?.action == Intent.ACTION_VIEW) {
+            AppDeepLinkRouter.parseUri(intent.data)?.let { target ->
+                viewModel.handleDeepLinkTarget(target)
+            }
         }
     }
 }
@@ -164,8 +196,12 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val showLuhaidanFawzanSection by viewModel.showLuhaidanFawzanSection.collectAsStateWithLifecycle()
     val showDedicationSheet by viewModel.showDedicationSheet.collectAsStateWithLifecycle()
+    val focusShareSection by viewModel.focusShareSection.collectAsStateWithLifecycle()
+    val customShareUrl by viewModel.customShareUrl.collectAsStateWithLifecycle()
     val inAppBanner by viewModel.inAppReminderBanner.collectAsStateWithLifecycle()
     var showLanguagePicker by remember { mutableStateOf(false) }
+    var showVolumeBoostDialog by remember { mutableStateOf(false) }
+    var showAppDocumentationSheet by remember { mutableStateOf(false) }
 
     // Language & Echo/Quran state
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
@@ -182,9 +218,15 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
     val isLoadingSurah by viewModel.isLoadingSurah.collectAsStateWithLifecycle()
     val surahLoadError by viewModel.surahLoadError.collectAsStateWithLifecycle()
     val quranFontSize by viewModel.quranFontSize.collectAsStateWithLifecycle()
+    val quranReaderDarkMode by viewModel.quranReaderDarkMode.collectAsStateWithLifecycle()
+    val appVolumeBoostPercent by viewModel.appVolumeBoostPercent.collectAsStateWithLifecycle()
+    val offlineSurahCount by viewModel.offlineSurahCount.collectAsStateWithLifecycle()
+    val isDownloadingAllQuran by viewModel.isDownloadingAllQuran.collectAsStateWithLifecycle()
+    val quranOfflineStatusMessage by viewModel.quranOfflineStatusMessage.collectAsStateWithLifecycle()
 
-    // Reciter state
+    // Reciter & Offline Audio state
     val reciterPlaybackState by viewModel.reciterPlaybackState.collectAsStateWithLifecycle()
+    val offlineAudioState by viewModel.offlineAudioState.collectAsStateWithLifecycle()
 
     // Worship (Tasbeeh & Khatmah) state
     val tasbeehState by viewModel.tasbeehState.collectAsStateWithLifecycle()
@@ -213,6 +255,11 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
     val nextPrayerCountdown by viewModel.nextPrayerCountdown.collectAsStateWithLifecycle()
     val adhanPhase by viewModel.adhanPhase.collectAsStateWithLifecycle()
     val adhanHadith by viewModel.adhanHadith.collectAsStateWithLifecycle()
+    val savedPilgrimSpots by viewModel.savedPilgrimSpots.collectAsStateWithLifecycle()
+    val liveDownloadCount by viewModel.liveDownloadCount.collectAsStateWithLifecycle()
+    val formattedLiveDownloads = remember(liveDownloadCount) {
+        NumberFormat.getNumberInstance(Locale.US).format(liveDownloadCount)
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         ModalNavigationDrawer(
@@ -226,15 +273,19 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 16.dp)
+                            .padding(horizontal = 12.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
                             color = SanctuaryEmerald,
-                            border = BorderStroke(1.dp, SanctuaryGold.copy(alpha = 0.55f)),
+                            border = BorderStroke(1.2.dp, SanctuaryGold.copy(alpha = 0.65f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Text(
                                     text = strings.mainMenuTitle,
                                     fontFamily = AmiriFontFamily,
@@ -247,19 +298,524 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
                                     style = MaterialTheme.typography.labelMedium,
                                     color = SanctuaryIvory
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = stringResource(R.string.door_brother_dedication),
                                     fontFamily = ArefRuqaaFontFamily,
                                     fontSize = 17.sp,
                                     color = SanctuaryGoldBright
                                 )
+
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = SanctuaryDeep.copy(alpha = 0.45f),
+                                    border = BorderStroke(1.dp, SanctuaryGold.copy(alpha = 0.55f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("drawer_live_download_counter")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CloudDownload,
+                                            contentDescription = null,
+                                            tint = SanctuaryGoldBright,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "تم تحميل التطبيق: $formattedLiveDownloads+ ↑",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = SanctuaryGoldBright
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            drawerScope.launch { drawerState.close() }
+                                            copyDirectAppDownloadLink(context, customShareUrl)
+                                            viewModel.openShareSheet()
+                                        },
+                                        border = BorderStroke(1.dp, SanctuaryGoldBright.copy(alpha = 0.7f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = SanctuaryDeep.copy(alpha = 0.55f),
+                                            contentColor = SanctuaryGoldBright
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("drawer_quick_qr_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.QrCode2,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Text(
+                                            text = "باركود التحميل",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            drawerScope.launch { drawerState.close() }
+                                            viewModel.replayDoorIntro()
+                                        },
+                                        border = BorderStroke(1.dp, SanctuaryGold.copy(alpha = 0.55f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = SanctuaryDeep.copy(alpha = 0.35f),
+                                            contentColor = SanctuaryIvory
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("top_door_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DoorFront,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.size(6.dp))
+                                        Text(
+                                            text = "شاشة الباب",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        DrawerCategoryHeader(title = "القرآن والتلاوة والعبادة")
 
-                        // Islamic Ummah Languages Picker Item
+                        listOf(AppTab.ECHO, AppTab.RECITERS, AppTab.WORSHIP).forEach { tab ->
+                            val icon = when (tab) {
+                                AppTab.ECHO -> Icons.Rounded.GraphicEq
+                                AppTab.RECITERS -> Icons.Rounded.RecordVoiceOver
+                                AppTab.WORSHIP -> Icons.Rounded.AutoAwesome
+                                else -> Icons.Rounded.GraphicEq
+                            }
+                            val title = when (tab) {
+                                AppTab.ECHO -> strings.tabEcho
+                                AppTab.RECITERS -> strings.tabReciters
+                                AppTab.WORSHIP -> strings.tabWorship
+                                else -> ""
+                            }
+                            NavigationDrawerItem(
+                                selected = !showLuhaidanFawzanSection && selectedTab == tab,
+                                onClick = {
+                                    viewModel.selectTab(tab)
+                                    drawerScope.launch { drawerState.close() }
+                                },
+                                icon = { Icon(imageVector = icon, contentDescription = null) },
+                                label = {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                },
+                                colors = NavigationDrawerItemDefaults.colors(
+                                    selectedContainerColor = SanctuaryEmerald,
+                                    selectedIconColor = SanctuaryGoldBright,
+                                    selectedTextColor = SanctuaryGoldBright,
+                                    unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
+                                    unselectedIconColor = SanctuarySage,
+                                    unselectedTextColor = SanctuaryIvory
+                                )
+                            )
+                        }
+
+                        DrawerCategoryHeader(title = "الصلاة والقبلة والمواقيت")
+
+                        NavigationDrawerItem(
+                            selected = !showLuhaidanFawzanSection && selectedTab == AppTab.PRAYER_REMINDERS,
+                            onClick = {
+                                viewModel.selectTab(AppTab.PRAYER_REMINDERS)
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            icon = { Icon(imageVector = Icons.Rounded.Mosque, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = strings.tabAdhan,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = SanctuaryEmerald,
+                                selectedIconColor = SanctuaryGoldBright,
+                                selectedTextColor = SanctuaryGoldBright,
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
+                                unselectedIconColor = SanctuaryGoldBright,
+                                unselectedTextColor = SanctuaryIvory
+                            )
+                        )
+
+                        NavigationDrawerItem(
+                            selected = false,
+                            onClick = {
+                                viewModel.selectTab(AppTab.PRAYER_REMINDERS)
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            icon = { Icon(imageVector = Icons.Rounded.Explore, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = "بوصلة اتجاه القبلة الدقيقة",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
+                                unselectedIconColor = SanctuaryGoldBright,
+                                unselectedTextColor = SanctuaryIvory
+                            ),
+                            modifier = Modifier.testTag("drawer_item_qibla_compass")
+                        )
+
+                        DrawerCategoryHeader(title = "الحرمين والموسوعة والعلماء")
+
+                        NavigationDrawerItem(
+                            selected = !showLuhaidanFawzanSection &&
+                                selectedTab == AppTab.ENCYCLOPEDIA &&
+                                selectedEncyclopediaSection == EncyclopediaSection.HARAMAIN_MAPS,
+                            onClick = {
+                                viewModel.openEncyclopediaSection(EncyclopediaSection.HARAMAIN_MAPS)
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            icon = { Icon(imageVector = Icons.Rounded.Map, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = strings.secHaramainMaps,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = SanctuaryEmerald,
+                                selectedIconColor = SanctuaryGoldBright,
+                                selectedTextColor = SanctuaryGoldBright,
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
+                                unselectedIconColor = SanctuaryGoldBright,
+                                unselectedTextColor = SanctuaryIvory
+                            ),
+                            modifier = Modifier.testTag("drawer_item_haramain_maps")
+                        )
+
+                        NavigationDrawerItem(
+                            selected = !showLuhaidanFawzanSection &&
+                                selectedTab == AppTab.ENCYCLOPEDIA &&
+                                selectedEncyclopediaSection == EncyclopediaSection.MY_LOCATION,
+                            onClick = {
+                                viewModel.openEncyclopediaSection(EncyclopediaSection.MY_LOCATION)
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            icon = { Icon(imageVector = Icons.Rounded.MyLocation, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = "${strings.secMyLocation} وصورة المبنى",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = SanctuaryEmerald,
+                                selectedIconColor = SanctuaryGoldBright,
+                                selectedTextColor = SanctuaryGoldBright,
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
+                                unselectedIconColor = SanctuaryGoldBright,
+                                unselectedTextColor = SanctuaryIvory
+                            ),
+                            modifier = Modifier.testTag("drawer_item_my_location")
+                        )
+
+                        NavigationDrawerItem(
+                            selected = !showLuhaidanFawzanSection &&
+                                selectedTab == AppTab.ENCYCLOPEDIA &&
+                                selectedEncyclopediaSection == EncyclopediaSection.PILGRIM_TRANSLATOR,
+                            onClick = {
+                                viewModel.openEncyclopediaSection(EncyclopediaSection.PILGRIM_TRANSLATOR)
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            icon = { Icon(imageVector = Icons.Rounded.Translate, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = strings.secPilgrimTranslator,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = SanctuaryEmerald,
+                                selectedIconColor = SanctuaryGoldBright,
+                                selectedTextColor = SanctuaryGoldBright,
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
+                                unselectedIconColor = SanctuaryGoldBright,
+                                unselectedTextColor = SanctuaryIvory
+                            ),
+                            modifier = Modifier.testTag("drawer_item_pilgrim_translator")
+                        )
+
+                        NavigationDrawerItem(
+                            selected = !showLuhaidanFawzanSection &&
+                                selectedTab == AppTab.ENCYCLOPEDIA &&
+                                selectedEncyclopediaSection == EncyclopediaSection.TELECOM_CARRIERS,
+                            onClick = {
+                                viewModel.openEncyclopediaSection(EncyclopediaSection.TELECOM_CARRIERS)
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            icon = { Icon(imageVector = Icons.Rounded.CellTower, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = "${strings.secTelecomCarriers} (سوا وموبايلي وزين)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = SanctuaryEmerald,
+                                selectedIconColor = SanctuaryGoldBright,
+                                selectedTextColor = SanctuaryGoldBright,
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
+                                unselectedIconColor = SanctuaryGoldBright,
+                                unselectedTextColor = SanctuaryIvory
+                            ),
+                            modifier = Modifier.testTag("drawer_item_telecom_carriers")
+                        )
+
+                        NavigationDrawerItem(
+                            selected = !showLuhaidanFawzanSection &&
+                                selectedTab == AppTab.ENCYCLOPEDIA &&
+                                selectedEncyclopediaSection == EncyclopediaSection.UMRAH,
+                            onClick = {
+                                viewModel.openEncyclopediaSection(EncyclopediaSection.UMRAH)
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            icon = { Icon(imageVector = Icons.Rounded.Explore, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = strings.secUmrah,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = SanctuaryEmerald,
+                                selectedIconColor = SanctuaryGoldBright,
+                                selectedTextColor = SanctuaryGoldBright,
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
+                                unselectedIconColor = SanctuaryGoldBright,
+                                unselectedTextColor = SanctuaryIvory
+                            ),
+                            modifier = Modifier.testTag("drawer_item_umrah")
+                        )
+
+                        NavigationDrawerItem(
+                            selected = !showLuhaidanFawzanSection &&
+                                selectedTab == AppTab.ENCYCLOPEDIA &&
+                                selectedEncyclopediaSection == EncyclopediaSection.HAJJ,
+                            onClick = {
+                                viewModel.openEncyclopediaSection(EncyclopediaSection.HAJJ)
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            icon = { Icon(imageVector = Icons.Rounded.Terrain, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = strings.secHajj,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = SanctuaryEmerald,
+                                selectedIconColor = SanctuaryGoldBright,
+                                selectedTextColor = SanctuaryGoldBright,
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
+                                unselectedIconColor = SanctuaryGoldBright,
+                                unselectedTextColor = SanctuaryIvory
+                            ),
+                            modifier = Modifier.testTag("drawer_item_hajj")
+                        )
+
+                        NavigationDrawerItem(
+                            selected = !showLuhaidanFawzanSection &&
+                                selectedTab == AppTab.ENCYCLOPEDIA &&
+                                selectedEncyclopediaSection == EncyclopediaSection.QURAN_ETHICS_CREATION,
+                            onClick = {
+                                viewModel.openEncyclopediaSection(EncyclopediaSection.QURAN_ETHICS_CREATION)
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            icon = { Icon(imageVector = Icons.Rounded.AutoAwesome, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = strings.secQuranEthicsCreation,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = SanctuaryEmerald,
+                                selectedIconColor = SanctuaryGoldBright,
+                                selectedTextColor = SanctuaryGoldBright,
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
+                                unselectedIconColor = SanctuaryGoldBright,
+                                unselectedTextColor = SanctuaryIvory
+                            ),
+                            modifier = Modifier.testTag("drawer_item_quran_ethics")
+                        )
+
+                        NavigationDrawerItem(
+                            selected = !showLuhaidanFawzanSection &&
+                                selectedTab == AppTab.ENCYCLOPEDIA &&
+                                selectedEncyclopediaSection == EncyclopediaSection.ADHKAR_SABAH_MASAA,
+                            onClick = {
+                                viewModel.openEncyclopediaSection(EncyclopediaSection.ADHKAR_SABAH_MASAA)
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            icon = { Icon(imageVector = Icons.Rounded.WbTwilight, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = strings.secAdhkarSabahMasaa,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = SanctuaryEmerald,
+                                selectedIconColor = SanctuaryGoldBright,
+                                selectedTextColor = SanctuaryGoldBright,
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
+                                unselectedIconColor = SanctuaryGoldBright,
+                                unselectedTextColor = SanctuaryIvory
+                            ),
+                            modifier = Modifier.testTag("drawer_item_adhkar_sabah_masaa")
+                        )
+
+                        NavigationDrawerItem(
+                            selected = !showLuhaidanFawzanSection &&
+                                selectedTab == AppTab.ENCYCLOPEDIA &&
+                                selectedEncyclopediaSection == EncyclopediaSection.PROPHETS,
+                            onClick = {
+                                viewModel.openEncyclopediaSection(EncyclopediaSection.PROPHETS)
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            icon = { Icon(imageVector = Icons.Rounded.HistoryEdu, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = strings.secProphets,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = SanctuaryEmerald,
+                                selectedIconColor = SanctuaryGoldBright,
+                                selectedTextColor = SanctuaryGoldBright,
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
+                                unselectedIconColor = SanctuaryGoldBright,
+                                unselectedTextColor = SanctuaryIvory
+                            ),
+                            modifier = Modifier.testTag("drawer_item_prophet_stories")
+                        )
+
+                        NavigationDrawerItem(
+                            selected = !showLuhaidanFawzanSection &&
+                                selectedTab == AppTab.ENCYCLOPEDIA &&
+                                selectedEncyclopediaSection == EncyclopediaSection.ANGELS_AND_NATIONS,
+                            onClick = {
+                                viewModel.openEncyclopediaSection(EncyclopediaSection.ANGELS_AND_NATIONS)
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            icon = { Icon(imageVector = Icons.Rounded.Shield, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = strings.secAngelsAndNations,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = SanctuaryEmerald,
+                                selectedIconColor = SanctuaryGoldBright,
+                                selectedTextColor = SanctuaryGoldBright,
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
+                                unselectedIconColor = SanctuaryGoldBright,
+                                unselectedTextColor = SanctuaryIvory
+                            ),
+                            modifier = Modifier.testTag("drawer_item_angels_nations")
+                        )
+
+                        NavigationDrawerItem(
+                            selected = !showLuhaidanFawzanSection && selectedTab == AppTab.ENCYCLOPEDIA,
+                            onClick = {
+                                viewModel.selectTab(AppTab.ENCYCLOPEDIA)
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            icon = { Icon(imageVector = Icons.Rounded.AutoStories, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = strings.tabEncyclopedia,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = SanctuaryEmerald,
+                                selectedIconColor = SanctuaryGoldBright,
+                                selectedTextColor = SanctuaryGoldBright,
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
+                                unselectedIconColor = SanctuarySage,
+                                unselectedTextColor = SanctuaryIvory
+                            )
+                        )
+
+                        NavigationDrawerItem(
+                            selected = showLuhaidanFawzanSection,
+                            onClick = {
+                                viewModel.openLuhaidanFawzanSection()
+                                drawerScope.launch { drawerState.close() }
+                            },
+                            icon = { Icon(imageVector = Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = strings.luhaidanFawzanTitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = SanctuaryGold,
+                                selectedIconColor = SanctuaryDeep,
+                                selectedTextColor = SanctuaryDeep,
+                                unselectedContainerColor = SanctuaryElevated,
+                                unselectedIconColor = SanctuaryGoldBright,
+                                unselectedTextColor = SanctuaryGoldBright
+                            ),
+                            modifier = Modifier.testTag("drawer_item_luhaidan_fawzan")
+                        )
+
+                        DrawerCategoryHeader(title = "اللغة والباركود والمشاركة")
+
                         NavigationDrawerItem(
                             selected = false,
                             onClick = {
@@ -287,67 +843,28 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
                                 }
                             },
                             colors = NavigationDrawerItemDefaults.colors(
-                                unselectedContainerColor = SanctuaryEmerald.copy(alpha = 0.55f),
+                                unselectedContainerColor = SanctuaryEmerald.copy(alpha = 0.45f),
                                 unselectedIconColor = SanctuaryGoldBright,
                                 unselectedTextColor = SanctuaryIvory
                             ),
                             modifier = Modifier.testTag("drawer_language_item")
                         )
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Standalone Featured Section: Sheikh Al-Luhaidan & Sheikh Al-Fawzan
                         NavigationDrawerItem(
-                            selected = showLuhaidanFawzanSection,
+                            selected = appVolumeBoostPercent > 100,
                             onClick = {
-                                viewModel.openLuhaidanFawzanSection()
                                 drawerScope.launch { drawerState.close() }
+                                showVolumeBoostDialog = true
                             },
                             icon = {
                                 Icon(
-                                    imageVector = Icons.Rounded.MenuBook,
-                                    contentDescription = null
+                                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                    contentDescription = "رفع وتقوية صوت التطبيق"
                                 )
                             },
                             label = {
                                 Text(
-                                    text = strings.luhaidanFawzanTitle,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = SanctuaryGold,
-                                selectedIconColor = SanctuaryDeep,
-                                selectedTextColor = SanctuaryDeep,
-                                unselectedContainerColor = SanctuaryElevated,
-                                unselectedIconColor = SanctuaryGoldBright,
-                                unselectedTextColor = SanctuaryGoldBright
-                            ),
-                            modifier = Modifier.testTag("drawer_item_luhaidan_fawzan")
-                        )
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        // Quick-access: Umrah & Hajj Guides
-                        NavigationDrawerItem(
-                            selected = !showLuhaidanFawzanSection &&
-                                selectedTab == AppTab.ENCYCLOPEDIA &&
-                                selectedEncyclopediaSection == EncyclopediaSection.UMRAH,
-                            onClick = {
-                                viewModel.openEncyclopediaSection(EncyclopediaSection.UMRAH)
-                                drawerScope.launch { drawerState.close() }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Explore,
-                                    contentDescription = null
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = strings.secUmrah,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    text = "رفع وتقوية صوت التطبيق (${appVolumeBoostPercent}٪)",
                                     fontWeight = FontWeight.Bold
                                 )
                             },
@@ -355,107 +872,61 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
                                 selectedContainerColor = SanctuaryEmerald,
                                 selectedIconColor = SanctuaryGoldBright,
                                 selectedTextColor = SanctuaryGoldBright,
-                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.7f),
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
                                 unselectedIconColor = SanctuaryGoldBright,
                                 unselectedTextColor = SanctuaryIvory
                             ),
-                            modifier = Modifier.testTag("drawer_item_umrah")
+                            modifier = Modifier.testTag("drawer_volume_boost_item")
                         )
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        NavigationDrawerItem(
-                            selected = !showLuhaidanFawzanSection &&
-                                selectedTab == AppTab.ENCYCLOPEDIA &&
-                                selectedEncyclopediaSection == EncyclopediaSection.HAJJ,
-                            onClick = {
-                                viewModel.openEncyclopediaSection(EncyclopediaSection.HAJJ)
-                                drawerScope.launch { drawerState.close() }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Terrain,
-                                    contentDescription = null
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = strings.secHajj,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = SanctuaryEmerald,
-                                selectedIconColor = SanctuaryGoldBright,
-                                selectedTextColor = SanctuaryGoldBright,
-                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.7f),
-                                unselectedIconColor = SanctuaryGoldBright,
-                                unselectedTextColor = SanctuaryIvory
-                            ),
-                            modifier = Modifier.testTag("drawer_item_hajj")
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(color = SanctuaryBorder)
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        AppTab.entries.forEach { tab ->
-                            val icon = when (tab) {
-                                AppTab.ECHO -> Icons.Rounded.GraphicEq
-                                AppTab.RECITERS -> Icons.Rounded.RecordVoiceOver
-                                AppTab.WORSHIP -> Icons.Rounded.AutoAwesome
-                                AppTab.ENCYCLOPEDIA -> Icons.Rounded.AutoStories
-                                AppTab.PRAYER_REMINDERS -> Icons.Rounded.Mosque
-                            }
-                            val title = when (tab) {
-                                AppTab.ECHO -> strings.tabEcho
-                                AppTab.RECITERS -> strings.tabReciters
-                                AppTab.WORSHIP -> strings.tabWorship
-                                AppTab.ENCYCLOPEDIA -> strings.tabEncyclopedia
-                                AppTab.PRAYER_REMINDERS -> strings.tabAdhan
-                            }
-                            NavigationDrawerItem(
-                                selected = !showLuhaidanFawzanSection && selectedTab == tab,
-                                onClick = {
-                                    viewModel.selectTab(tab)
-                                    drawerScope.launch { drawerState.close() }
-                                },
-                                icon = { Icon(imageVector = icon, contentDescription = null) },
-                                label = {
-                                    Text(
-                                        text = title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                colors = NavigationDrawerItemDefaults.colors(
-                                    selectedContainerColor = SanctuaryEmerald,
-                                    selectedIconColor = SanctuaryGoldBright,
-                                    selectedTextColor = SanctuaryGoldBright,
-                                    unselectedIconColor = SanctuarySage,
-                                    unselectedTextColor = SanctuaryIvory
-                                )
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-                        HorizontalDivider(color = SanctuaryBorder)
-                        Spacer(modifier = Modifier.height(8.dp))
 
                         NavigationDrawerItem(
                             selected = false,
                             onClick = {
                                 drawerScope.launch { drawerState.close() }
-                                shareAppLink(context)
+                                copyDirectAppDownloadLink(context, customShareUrl)
+                                viewModel.openShareSheet()
                             },
-                            icon = { Icon(imageVector = Icons.Rounded.Share, contentDescription = null) },
-                            label = { Text(strings.shareApp) },
+                            icon = { Icon(imageVector = Icons.Rounded.QrCode2, contentDescription = null) },
+                            label = {
+                                Text(
+                                    text = "باركود التحميل ومشاركة التطبيق",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
                             colors = NavigationDrawerItemDefaults.colors(
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
                                 unselectedIconColor = SanctuaryGoldBright,
                                 unselectedTextColor = SanctuaryIvory
-                            )
+                            ),
+                            modifier = Modifier.testTag("drawer_share_qr_item")
                         )
+
+                        NavigationDrawerItem(
+                            selected = false,
+                            onClick = {
+                                drawerScope.launch { drawerState.close() }
+                                showAppDocumentationSheet = true
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Verified,
+                                    contentDescription = "توثيق التطبيق وشهادة المصداقية"
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = "توثيق التطبيق وشهادة المصداقية ✓",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = NavigationDrawerItemDefaults.colors(
+                                unselectedContainerColor = SanctuaryEmerald.copy(alpha = 0.55f),
+                                unselectedIconColor = SanctuaryGoldBright,
+                                unselectedTextColor = SanctuaryGoldBright
+                            ),
+                            modifier = Modifier.testTag("drawer_item_app_documentation")
+                        )
+
                         NavigationDrawerItem(
                             selected = false,
                             onClick = {
@@ -465,6 +936,7 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
                             icon = { Icon(imageVector = Icons.Rounded.Info, contentDescription = null) },
                             label = { Text(strings.dedicationInfo) },
                             colors = NavigationDrawerItemDefaults.colors(
+                                unselectedContainerColor = SanctuaryElevated.copy(alpha = 0.55f),
                                 unselectedIconColor = SanctuaryGoldBright,
                                 unselectedTextColor = SanctuaryIvory
                             )
@@ -521,7 +993,7 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             OutlinedButton(
                                 onClick = { showLanguagePicker = true },
@@ -532,7 +1004,9 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
                                 ),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.testTag("top_language_button")
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("top_language_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Language,
@@ -549,24 +1023,16 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
                             }
 
                             IconButton(
-                                onClick = { shareAppLink(context) },
+                                onClick = {
+                                    copyDirectAppDownloadLink(context, customShareUrl)
+                                    viewModel.openShareSheet()
+                                },
                                 modifier = Modifier.testTag("top_share_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Share,
-                                    contentDescription = strings.shareApp,
+                                    imageVector = Icons.Rounded.QrCode2,
+                                    contentDescription = "باركود التحميل ومشاركة التطبيق",
                                     tint = SanctuaryGoldBright
-                                )
-                            }
-
-                            IconButton(
-                                onClick = { viewModel.replayDoorIntro() },
-                                modifier = Modifier.testTag("top_door_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DoorFront,
-                                    contentDescription = "إظهار شاشة الباب",
-                                    tint = SanctuarySage
                                 )
                             }
 
@@ -637,17 +1103,23 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(innerPadding),
+                contentAlignment = Alignment.TopCenter
             ) {
-                if (showLuhaidanFawzanSection) {
-                    BackHandler { viewModel.closeLuhaidanFawzanSection() }
-                    LuhaidanFawzanScreen(
-                        scholarAudioState = scholarAudioState,
-                        onToggleAudio = { viewModel.toggleLuhaidanFawzanAudio(it) },
-                        onStopAudio = { viewModel.stopScholarAudio() },
-                        onBack = { viewModel.closeLuhaidanFawzanSection() }
-                    )
-                } else {
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 780.dp)
+                        .fillMaxSize()
+                ) {
+                    if (showLuhaidanFawzanSection) {
+                        BackHandler { viewModel.closeLuhaidanFawzanSection() }
+                        LuhaidanFawzanScreen(
+                            scholarAudioState = scholarAudioState,
+                            onToggleAudio = { viewModel.toggleLuhaidanFawzanAudio(it) },
+                            onStopAudio = { viewModel.stopScholarAudio() },
+                            onBack = { viewModel.closeLuhaidanFawzanSection() }
+                        )
+                    } else {
                     when (selectedTab) {
                     AppTab.ECHO -> {
                         EchoStudioScreen(
@@ -665,6 +1137,16 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
                             isLoadingSurah = isLoadingSurah,
                             surahLoadError = surahLoadError,
                             quranFontSize = quranFontSize,
+                            isReaderDarkMode = quranReaderDarkMode,
+                            liveDownloadCount = liveDownloadCount,
+                            volumeBoostPercent = appVolumeBoostPercent,
+                            offlineSurahCount = offlineSurahCount,
+                            isDownloadingAllQuran = isDownloadingAllQuran,
+                            quranOfflineStatusMessage = quranOfflineStatusMessage,
+                            isSurahOfflineReady = { num -> viewModel.isSurahTextOfflineReady(num) },
+                            onDownloadAllQuranOffline = { viewModel.downloadAllQuranOffline() },
+                            onToggleReaderDarkMode = { viewModel.toggleQuranReaderDarkMode() },
+                            onChangeVolumeBoost = { viewModel.setAppVolumeBoostPercent(it) },
                             onToggleEcho = { viewModel.toggleEchoEngine() },
                             onToggleRecording = { viewModel.toggleEchoRecording() },
                             onTogglePlaySavedRecording = { viewModel.togglePlaySavedRecording() },
@@ -674,15 +1156,25 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
                             onOpenTafsir = { viewModel.loadTafsirForSelectedSurah() },
                             onToggleTranslation = { viewModel.toggleShowQuranTranslation() },
                             onOpenLanguagePicker = { showLanguagePicker = true },
-                            onChangeFontSize = { viewModel.changeFontSize(it) }
+                            onChangeFontSize = { viewModel.changeFontSize(it) },
+                            onShareApp = {
+                                copyDirectAppDownloadLink(context, customShareUrl)
+                                viewModel.openShareSheet()
+                            }
                         )
                     }
                     AppTab.RECITERS -> {
                         BackHandler { viewModel.selectTab(AppTab.ECHO) }
                         RecitersScreen(
                             playbackState = reciterPlaybackState,
+                            offlineAudioState = offlineAudioState,
+                            volumeBoostPercent = appVolumeBoostPercent,
+                            onChangeVolumeBoost = { viewModel.setAppVolumeBoostPercent(it) },
                             onSelectReciter = { viewModel.selectReciter(it) },
                             onPlaySurah = { viewModel.playSurahWithSelectedReciter(it) },
+                            onDownloadSurah = { reciter, surah -> viewModel.downloadSurahAudioOffline(reciter, surah) },
+                            onDownloadShortSurahs = { reciter -> viewModel.downloadShortSurahsAudioOffline(reciter) },
+                            onDeleteSurahDownload = { reciterId, surahNum -> viewModel.deleteSurahAudioOffline(reciterId, surahNum) },
                             onTogglePlayPause = { viewModel.reciterPlayer.togglePlayPause() },
                             onNextSurah = { viewModel.reciterPlayer.playNextSurah() },
                             onPrevSurah = { viewModel.reciterPlayer.playPreviousSurah() },
@@ -708,8 +1200,13 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
                         EncyclopediaHubScreen(
                             selectedSection = selectedEncyclopediaSection,
                             playingScholarEntryId = playingScholarEntryId,
+                            savedPilgrimSpots = savedPilgrimSpots,
                             onSelectSection = { viewModel.selectEncyclopediaSection(it) },
-                            onToggleScholarAudio = { viewModel.toggleScholarAudio(it) }
+                            onToggleScholarAudio = { viewModel.toggleScholarAudio(it) },
+                            onSavePilgrimSpot = { name, cat, notes, lat, lon, photo ->
+                                viewModel.savePilgrimSpot(name, cat, notes, lat, lon, photo)
+                            },
+                            onDeletePilgrimSpot = { spotId -> viewModel.deletePilgrimSpot(spotId) }
                         )
                     }
                     AppTab.PRAYER_REMINDERS -> {
@@ -750,6 +1247,7 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
                         )
                     }
                     }
+                }
                 }
 
                 // In-app Pre-Adhan Wudu Banner (2-3 minutes before Adhan)
@@ -863,9 +1361,66 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
             )
         }
 
+        if (showVolumeBoostDialog) {
+            Dialog(onDismissRequest = { showVolumeBoostDialog = false }) {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = SanctuaryCard,
+                    border = BorderStroke(1.2.dp, SanctuaryGold.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "رفع وتقوية صوت التطبيق",
+                                fontFamily = AmiriFontFamily,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SanctuaryGoldBright
+                            )
+                            IconButton(onClick = { showVolumeBoostDialog = false }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "إغلاق نافذة الصوت",
+                                    tint = SanctuaryGoldBright
+                                )
+                            }
+                        }
+                        VolumeBoostControlCard(
+                            volumeBoostPercent = appVolumeBoostPercent,
+                            onChangeVolumeBoost = { viewModel.setAppVolumeBoostPercent(it) }
+                        )
+                    }
+                }
+            }
+        }
+
         if (showDedicationSheet) {
             DedicationAndShareSheet(
+                shareUrl = customShareUrl,
+                focusShareSection = focusShareSection,
+                liveDownloadCount = liveDownloadCount,
+                onSaveShareUrl = { realUrl ->
+                    viewModel.saveShareUrl(realUrl)
+                },
+                onOpenDocumentation = {
+                    viewModel.setShowDedicationSheet(false)
+                    showAppDocumentationSheet = true
+                },
                 onDismiss = { viewModel.setShowDedicationSheet(false) }
+            )
+        }
+
+        if (showAppDocumentationSheet) {
+            AppDocumentationSheet(
+                onDismiss = { showAppDocumentationSheet = false }
             )
         }
 
@@ -875,8 +1430,31 @@ private fun SadaQuranRootApp(viewModel: MainViewModel) {
             exit = fadeOut()
         ) {
             DoorIntroOverlay(
-                onOpened = { viewModel.openDoor() }
+                onOpened = { viewModel.openDoor() },
+                liveDownloadCount = liveDownloadCount,
+                onShareApp = {
+                    copyDirectAppDownloadLink(context, customShareUrl)
+                    viewModel.openShareSheet()
+                }
             )
         }
+    }
+}
+
+@Composable
+private fun DrawerCategoryHeader(title: String) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 4.dp, start = 8.dp, end = 8.dp)
+    ) {
+        HorizontalDivider(color = SanctuaryBorder)
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = SanctuaryGoldBright
+        )
     }
 }

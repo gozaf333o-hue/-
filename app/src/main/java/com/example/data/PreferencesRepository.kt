@@ -20,6 +20,7 @@ import com.example.model.KhatmahState
 import com.example.model.PreAdhanSettings
 import com.example.model.ReminderContentType
 import com.example.model.ReminderSettings
+import com.example.model.SavedPilgrimSpot
 import com.example.model.TasbeehState
 import com.example.model.WorshipRemindersSettings
 import kotlinx.coroutines.flow.Flow
@@ -56,6 +57,8 @@ class PreferencesRepository(private val context: Context) {
 
         val LAST_SURAH_NUMBER = intPreferencesKey("last_surah_number")
         val QURAN_FONT_SIZE = floatPreferencesKey("quran_font_size")
+        val QURAN_READER_DARK_MODE = booleanPreferencesKey("quran_reader_dark_mode")
+        val APP_VOLUME_BOOST_PERCENT = intPreferencesKey("app_volume_boost_percent")
 
         // Tasbeeh
         val TASBEEH_PHRASE_INDEX = intPreferencesKey("tasbeeh_phrase_index")
@@ -89,6 +92,14 @@ class PreferencesRepository(private val context: Context) {
 
         // App Language
         val APP_LANGUAGE = stringPreferencesKey("app_language")
+
+        // Custom Share Links (Landing, Android Store, iPhone App Store)
+        val CUSTOM_SHARE_URL = stringPreferencesKey("custom_share_url")
+        val ANDROID_STORE_URL = stringPreferencesKey("android_store_url")
+        val IPHONE_SHARE_URL = stringPreferencesKey("iphone_share_url")
+
+        // Saved Pilgrim Hotel / Landmark Spots
+        val SAVED_PILGRIM_SPOTS_JSON = stringPreferencesKey("saved_pilgrim_spots_v1")
     }
 
     private fun todayDateKey(): String {
@@ -206,6 +217,14 @@ class PreferencesRepository(private val context: Context) {
         prefs[Keys.QURAN_FONT_SIZE] ?: 24f
     }
 
+    val quranReaderDarkModeFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.QURAN_READER_DARK_MODE] ?: true
+    }
+
+    val appVolumeBoostPercentFlow: Flow<Int> = context.dataStore.data.map { prefs ->
+        (prefs[Keys.APP_VOLUME_BOOST_PERCENT] ?: 100).coerceIn(50, 200)
+    }
+
     val appLanguageFlow: Flow<AppLanguage> = context.dataStore.data.map { prefs ->
         val savedCode = prefs[Keys.APP_LANGUAGE]
         if (savedCode != null) {
@@ -213,6 +232,27 @@ class PreferencesRepository(private val context: Context) {
         } else {
             AppLanguage.fromCode(Locale.getDefault().language)
         }
+    }
+
+    val customShareUrlFlow: Flow<String?> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.CUSTOM_SHARE_URL]?.trim()
+        if (raw.isNullOrBlank()) {
+            null
+        } else {
+            val lower = raw.lowercase()
+            if (lower.contains("sadaquran.app") ||
+                lower.contains("play.google.com") ||
+                lower.contains("192.168.")
+            ) {
+                null
+            } else {
+                raw
+            }
+        }
+    }
+
+    val savedPilgrimSpotsFlow: Flow<List<SavedPilgrimSpot>> = context.dataStore.data.map { prefs ->
+        PilgrimSpotStorageCodec.decodeList(prefs[Keys.SAVED_PILGRIM_SPOTS_JSON].orEmpty())
     }
 
     suspend fun saveEchoSettings(settings: EchoSettings) {
@@ -377,9 +417,128 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun saveQuranReaderDarkMode(isDark: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.QURAN_READER_DARK_MODE] = isDark
+        }
+    }
+
+    suspend fun saveAppVolumeBoostPercent(percent: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.APP_VOLUME_BOOST_PERCENT] = percent.coerceIn(50, 200)
+        }
+    }
+
     suspend fun saveAppLanguage(language: AppLanguage) {
         context.dataStore.edit { prefs ->
             prefs[Keys.APP_LANGUAGE] = language.code
         }
     }
+
+    suspend fun saveShareUrl(url: String) {
+        context.dataStore.edit { prefs ->
+            val trimmed = url.trim()
+            if (trimmed.isBlank()) {
+                prefs.remove(Keys.CUSTOM_SHARE_URL)
+            } else {
+                prefs[Keys.CUSTOM_SHARE_URL] = trimmed
+            }
+            prefs.remove(Keys.ANDROID_STORE_URL)
+            prefs.remove(Keys.IPHONE_SHARE_URL)
+        }
+    }
+
+    suspend fun savePilgrimSpot(spot: SavedPilgrimSpot) {
+        context.dataStore.edit { prefs ->
+            val current = PilgrimSpotStorageCodec.decodeList(prefs[Keys.SAVED_PILGRIM_SPOTS_JSON].orEmpty())
+            val updated = listOf(spot) + current.filterNot { it.id == spot.id }
+            prefs[Keys.SAVED_PILGRIM_SPOTS_JSON] = PilgrimSpotStorageCodec.encodeList(updated)
+        }
+    }
+
+    suspend fun deletePilgrimSpot(spotId: String) {
+        context.dataStore.edit { prefs ->
+            val current = PilgrimSpotStorageCodec.decodeList(prefs[Keys.SAVED_PILGRIM_SPOTS_JSON].orEmpty())
+            val updated = current.filterNot { it.id == spotId }
+            prefs[Keys.SAVED_PILGRIM_SPOTS_JSON] = PilgrimSpotStorageCodec.encodeList(updated)
+        }
+    }
 }
+
+object PilgrimSpotStorageCodec {
+    private const val FIELD_SEP = '\u001F'
+    private const val RECORD_SEP = '\u001E'
+
+    private fun escapeField(raw: String): String {
+        val sb = StringBuilder(raw.length)
+        for (ch in raw) {
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                FIELD_SEP -> sb.append("\\f")
+                RECORD_SEP -> sb.append("\\r")
+                '\n' -> sb.append("\\n")
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun unescapeField(encoded: String): String {
+        val sb = StringBuilder(encoded.length)
+        var i = 0
+        while (i < encoded.length) {
+            val ch = encoded[i]
+            if (ch == '\\' && i + 1 < encoded.length) {
+                when (encoded[i + 1]) {
+                    '\\' -> { sb.append('\\'); i += 2; continue }
+                    'f' -> { sb.append(FIELD_SEP); i += 2; continue }
+                    'r' -> { sb.append(RECORD_SEP); i += 2; continue }
+                    'n' -> { sb.append('\n'); i += 2; continue }
+                }
+            }
+            sb.append(ch)
+            i += 1
+        }
+        return sb.toString()
+    }
+
+    fun encodeList(spots: List<SavedPilgrimSpot>): String {
+        if (spots.isEmpty()) return ""
+        return spots.joinToString(separator = RECORD_SEP.toString()) { spot ->
+            listOf(
+                escapeField(spot.id),
+                escapeField(spot.name),
+                escapeField(spot.categoryLabel),
+                escapeField(spot.notes),
+                spot.latitude.toString(),
+                spot.longitude.toString(),
+                escapeField(spot.photoFileName.orEmpty()),
+                spot.savedAtMillis.toString()
+            ).joinToString(separator = FIELD_SEP.toString())
+        }
+    }
+
+    fun decodeList(serialized: String): List<SavedPilgrimSpot> {
+        if (serialized.isBlank()) return emptyList()
+        return serialized.split(RECORD_SEP).mapNotNull { record ->
+            if (record.isBlank()) return@mapNotNull null
+            val parts = record.split(FIELD_SEP)
+            if (parts.size < 8) return@mapNotNull null
+            val lat = parts[4].toDoubleOrNull() ?: return@mapNotNull null
+            val lon = parts[5].toDoubleOrNull() ?: return@mapNotNull null
+            val savedAt = parts[7].toLongOrNull() ?: 0L
+            val photoName = unescapeField(parts[6]).takeIf { it.isNotBlank() }
+            SavedPilgrimSpot(
+                id = unescapeField(parts[0]),
+                name = unescapeField(parts[1]),
+                categoryLabel = unescapeField(parts[2]),
+                notes = unescapeField(parts[3]),
+                latitude = lat,
+                longitude = lon,
+                photoFileName = photoName,
+                savedAtMillis = savedAt
+            )
+        }
+    }
+}
+

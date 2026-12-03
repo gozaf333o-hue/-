@@ -1,12 +1,18 @@
 package com.example.data
 
+import android.content.Context
 import com.example.model.AyahTafsir
 import com.example.model.AyahText
 import com.example.model.AyahTranslation
+import com.squareup.moshi.JsonAdapter
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
@@ -14,6 +20,7 @@ import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Path
 import retrofit2.http.Query
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 @JsonClass(generateAdapter = true)
@@ -34,6 +41,18 @@ data class SurahApiData(
 data class SurahApiAyah(
     val numberInSurah: Int,
     val text: String
+)
+
+@JsonClass(generateAdapter = true)
+data class FullQuranApiResponse(
+    val code: Int,
+    val status: String,
+    val data: FullQuranData?
+)
+
+@JsonClass(generateAdapter = true)
+data class FullQuranData(
+    val surahs: List<SurahApiData>
 )
 
 @JsonClass(generateAdapter = true)
@@ -60,6 +79,12 @@ interface QuranCloudApi {
     @GET("v1/surah/{surahNumber}/ar.muyassar")
     suspend fun getSurahTafsir(@Path("surahNumber") surahNumber: Int): SurahApiResponse
 
+    @GET("v1/quran/quran-uthmani")
+    suspend fun getFullQuran(): FullQuranApiResponse
+
+    @GET("v1/quran/ar.muyassar")
+    suspend fun getFullQuranTafsir(): FullQuranApiResponse
+
     @GET("v1/surah/{surahNumber}/{edition}")
     suspend fun getSurahByEdition(
         @Path("surahNumber") surahNumber: Int,
@@ -73,21 +98,32 @@ interface QuranCloudApi {
     ): EditionLookupResponse
 }
 
-class QuranTextRepository {
+class QuranTextRepository(context: Context? = null) {
+
+    private val offlineDir: File? = context?.applicationContext?.filesDir?.let {
+        File(it, "offline_quran_texts").apply { mkdirs() }
+    }
 
     private val cache = mutableMapOf<Int, List<AyahText>>()
     private val tafsirCache = mutableMapOf<Int, List<AyahTafsir>>()
     private val translationCache = mutableMapOf<Pair<Int, String>, List<AyahTranslation>>()
     private val resolvedEditionCache = mutableMapOf<String, String>()
 
+    private val moshi: Moshi by lazy {
+        Moshi.Builder()
+            .addLast(KotlinJsonAdapterFactory())
+            .build()
+    }
+
+    private val ayahListAdapter: JsonAdapter<List<SurahApiAyah>> by lazy {
+        val type = Types.newParameterizedType(List::class.java, SurahApiAyah::class.java)
+        moshi.adapter(type)
+    }
+
     private val api: QuranCloudApi by lazy {
         val client = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
-
-        val moshi = Moshi.Builder()
-            .addLast(KotlinJsonAdapterFactory())
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
             .build()
 
         Retrofit.Builder()
@@ -98,6 +134,23 @@ class QuranTextRepository {
             .create(QuranCloudApi::class.java)
     }
 
+    private val _offlineSurahCount = MutableStateFlow(computeOfflineSurahCount())
+    val offlineSurahCount: StateFlow<Int> = _offlineSurahCount.asStateFlow()
+
+    fun isSurahAvailableOffline(surahNumber: Int): Boolean {
+        if (QuranCatalog.preloadedSurahTexts.containsKey(surahNumber)) return true
+        if (cache.containsKey(surahNumber)) return true
+        val file = surahDiskFile(surahNumber)
+        return file != null && file.exists() && file.length() > 10L
+    }
+
+    private fun computeOfflineSurahCount(): Int {
+        return (1..114).count { num ->
+            QuranCatalog.preloadedSurahTexts.containsKey(num) ||
+                (surahDiskFile(num)?.let { it.exists() && it.length() > 10L } == true)
+        }
+    }
+
     suspend fun getSurahAyahs(surahNumber: Int): Result<List<AyahText>> = withContext(Dispatchers.IO) {
         QuranCatalog.preloadedSurahTexts[surahNumber]?.let {
             return@withContext Result.success(it)
@@ -105,11 +158,17 @@ class QuranTextRepository {
         cache[surahNumber]?.let {
             return@withContext Result.success(it)
         }
+        readSurahFromDisk(surahNumber)?.let { diskAyahs ->
+            cache[surahNumber] = diskAyahs
+            return@withContext Result.success(diskAyahs)
+        }
         return@withContext try {
             val response = api.getSurah(surahNumber)
             val ayahs = response.data?.ayahs?.map { AyahText(it.numberInSurah, it.text) }
             if (!ayahs.isNullOrEmpty()) {
                 cache[surahNumber] = ayahs
+                saveSurahToDisk(surahNumber, ayahs)
+                _offlineSurahCount.value = computeOfflineSurahCount()
                 Result.success(ayahs)
             } else {
                 Result.failure(IllegalStateException("لم يتم العثور على آيات السورة"))
@@ -120,10 +179,14 @@ class QuranTextRepository {
     }
 
     suspend fun getSurahTafsir(surahNumber: Int): Result<List<AyahTafsir>> = withContext(Dispatchers.IO) {
-        offlineTafsirs[surahNumber]?.let {
+        tafsirCache[surahNumber]?.let {
             return@withContext Result.success(it)
         }
-        tafsirCache[surahNumber]?.let {
+        readTafsirFromDisk(surahNumber)?.let { diskTafsir ->
+            tafsirCache[surahNumber] = diskTafsir
+            return@withContext Result.success(diskTafsir)
+        }
+        offlineTafsirs[surahNumber]?.let {
             return@withContext Result.success(it)
         }
         return@withContext try {
@@ -131,6 +194,7 @@ class QuranTextRepository {
             val tafsirs = response.data?.ayahs?.map { AyahTafsir(it.numberInSurah, it.text) }
             if (!tafsirs.isNullOrEmpty()) {
                 tafsirCache[surahNumber] = tafsirs
+                saveTafsirToDisk(surahNumber, tafsirs)
                 Result.success(tafsirs)
             } else {
                 Result.failure(IllegalStateException("تعذر تحميل التفسير"))
@@ -152,6 +216,10 @@ class QuranTextRepository {
         translationCache[surahNumber to activeEdition]?.let {
             return@withContext Result.success(it)
         }
+        readTranslationFromDisk(surahNumber, languageCode)?.let { diskTrans ->
+            translationCache[surahNumber to activeEdition] = diskTrans
+            return@withContext Result.success(diskTrans)
+        }
         if (surahNumber == 1) {
             offlineFatihahTranslations[languageCode]?.let {
                 return@withContext Result.success(it)
@@ -166,6 +234,7 @@ class QuranTextRepository {
             }
             if (!primaryList.isNullOrEmpty()) {
                 translationCache[surahNumber to activeEdition] = primaryList
+                saveTranslationToDisk(surahNumber, languageCode, primaryList)
                 Result.success(primaryList)
             } else {
                 val editionsResp = api.getEditionsByLanguage("text", languageCode)
@@ -181,6 +250,7 @@ class QuranTextRepository {
                     }
                     if (!fallbackList.isNullOrEmpty()) {
                         translationCache[surahNumber to fallbackEdition] = fallbackList
+                        saveTranslationToDisk(surahNumber, languageCode, fallbackList)
                         return@withContext Result.success(fallbackList)
                     }
                 }
@@ -194,6 +264,134 @@ class QuranTextRepository {
             }
             Result.failure(e)
         }
+    }
+
+    /**
+     * Downloads all 114 Surahs (and optionally Tafsir) to persistent storage so the entire Holy Quran
+     * runs 100% offline. Uses the fast single-request QuranCloud endpoint first, falling back to per-surah requests.
+     */
+    suspend fun downloadAllSurahsOffline(
+        onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> }
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        if (computeOfflineSurahCount() >= 114) {
+            _offlineSurahCount.value = 114
+            onProgress(114, 114)
+            return@withContext Result.success(114)
+        }
+
+        // Fast bulk download of entire Uthmani Mushaf in 1 request
+        val bulkSuccess = runCatching {
+            val fullResp = api.getFullQuran()
+            val surahs = fullResp.data?.surahs.orEmpty()
+            if (surahs.size == 114) {
+                surahs.forEachIndexed { idx, sData ->
+                    val ayahs = sData.ayahs.map { AyahText(it.numberInSurah, it.text) }
+                    cache[sData.number] = ayahs
+                    saveSurahToDisk(sData.number, ayahs)
+                    if (idx % 12 == 0 || idx == 113) {
+                        onProgress(idx + 1, 114)
+                    }
+                }
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+
+        if (bulkSuccess) {
+            // Also fetch full Tafsir quietly in background
+            runCatching {
+                val tafsirResp = api.getFullQuranTafsir()
+                tafsirResp.data?.surahs?.forEach { sData ->
+                    val tafsirs = sData.ayahs.map { AyahTafsir(it.numberInSurah, it.text) }
+                    tafsirCache[sData.number] = tafsirs
+                    saveTafsirToDisk(sData.number, tafsirs)
+                }
+            }
+            val count = computeOfflineSurahCount()
+            _offlineSurahCount.value = count
+            onProgress(count, 114)
+            return@withContext Result.success(count)
+        }
+
+        // Per-surah fallback
+        var saved = 0
+        for (num in 1..114) {
+            if (!isSurahAvailableOffline(num)) {
+                val res = getSurahAyahs(num)
+                if (res.isSuccess) saved++
+            } else {
+                saved++
+            }
+            if (num % 5 == 0 || num == 114) {
+                onProgress(computeOfflineSurahCount(), 114)
+            }
+        }
+        val finalCount = computeOfflineSurahCount()
+        _offlineSurahCount.value = finalCount
+        if (finalCount > 12) Result.success(finalCount)
+        else Result.failure(IllegalStateException("تعذر تنزيل المصحف حالياً، تحقق من اتصال الإنترنت"))
+    }
+
+    private fun surahDiskFile(surahNumber: Int): File? =
+        offlineDir?.let { File(it, "surah_$surahNumber.json") }
+
+    private fun tafsirDiskFile(surahNumber: Int): File? =
+        offlineDir?.let { File(it, "tafsir_$surahNumber.json") }
+
+    private fun transDiskFile(surahNumber: Int, langCode: String): File? =
+        offlineDir?.let { File(it, "trans_${surahNumber}_$langCode.json") }
+
+    private fun saveSurahToDisk(surahNumber: Int, ayahs: List<AyahText>) {
+        val file = surahDiskFile(surahNumber) ?: return
+        runCatching {
+            val dto = ayahs.map { SurahApiAyah(it.numberInSurah, it.text) }
+            file.writeText(ayahListAdapter.toJson(dto))
+        }
+    }
+
+    private fun readSurahFromDisk(surahNumber: Int): List<AyahText>? {
+        val file = surahDiskFile(surahNumber) ?: return null
+        if (!file.exists()) return null
+        return runCatching {
+            ayahListAdapter.fromJson(file.readText())?.map { AyahText(it.numberInSurah, it.text) }
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun saveTafsirToDisk(surahNumber: Int, tafsirs: List<AyahTafsir>) {
+        val file = tafsirDiskFile(surahNumber) ?: return
+        runCatching {
+            val dto = tafsirs.map { SurahApiAyah(it.numberInSurah, it.tafsirText) }
+            file.writeText(ayahListAdapter.toJson(dto))
+        }
+    }
+
+    private fun readTafsirFromDisk(surahNumber: Int): List<AyahTafsir>? {
+        val file = tafsirDiskFile(surahNumber) ?: return null
+        if (!file.exists()) return null
+        return runCatching {
+            ayahListAdapter.fromJson(file.readText())?.map { AyahTafsir(it.numberInSurah, it.text) }
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun saveTranslationToDisk(
+        surahNumber: Int,
+        langCode: String,
+        translations: List<AyahTranslation>
+    ) {
+        val file = transDiskFile(surahNumber, langCode) ?: return
+        runCatching {
+            val dto = translations.map { SurahApiAyah(it.numberInSurah, it.translatedText) }
+            file.writeText(ayahListAdapter.toJson(dto))
+        }
+    }
+
+    private fun readTranslationFromDisk(surahNumber: Int, langCode: String): List<AyahTranslation>? {
+        val file = transDiskFile(surahNumber, langCode) ?: return null
+        if (!file.exists()) return null
+        return runCatching {
+            ayahListAdapter.fromJson(file.readText())?.map { AyahTranslation(it.numberInSurah, it.text) }
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 
     companion object {

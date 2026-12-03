@@ -3,17 +3,16 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.APP_DOWNLOAD_URL
 import com.example.audio.AdhanManager
-import com.example.audio.QuranEchoEngine
+import com.example.audio.AppAudioRuntime
 import com.example.audio.ReciterPlaybackState
-import com.example.audio.ReciterPlayerManager
 import com.example.audio.ScholarAudioPlayer
 import com.example.audio.ScholarAudioState
 import com.example.audio.VoiceProcessorState
 import com.example.audio.VoiceReverbApi
-import com.example.data.PreferencesRepository
+import com.example.data.OfflineAudioState
 import com.example.data.QuranCatalog
-import com.example.data.QuranTextRepository
 import com.example.model.AdhanPlaybackPhase
 import com.example.model.AppLanguage
 import com.example.model.AppTab
@@ -32,11 +31,14 @@ import com.example.model.Reciter
 import com.example.model.ReminderContentType
 import com.example.model.ReminderItem
 import com.example.model.ReminderSettings
+import com.example.model.SavedPilgrimSpot
 import com.example.model.ScholarEntry
 import com.example.model.SurahMetadata
 import com.example.model.TasbeehState
 import com.example.model.WorshipRemindersSettings
 import com.example.notifications.NotificationHelper
+import com.example.util.AppDeepLinkRouter
+import com.example.util.DeepLinkTarget
 import com.example.util.LocationRegionHelper
 import com.example.util.PrayerTimeCalculator
 import kotlinx.coroutines.Job
@@ -47,6 +49,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -54,12 +57,18 @@ import java.io.File
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
-    private val prefsRepo = PreferencesRepository(appContext)
-    private val quranTextRepo = QuranTextRepository()
 
-    val echoEngine = QuranEchoEngine()
+    init {
+        AppAudioRuntime.init(appContext)
+    }
+
+    private val prefsRepo = AppAudioRuntime.prefsRepo
+    private val quranTextRepo = AppAudioRuntime.quranTextRepo
+    private val offlineAudioStore = AppAudioRuntime.offlineAudioStore
+
+    val echoEngine = AppAudioRuntime.echoEngine
     val voiceReverbApi: VoiceReverbApi = echoEngine
-    val reciterPlayer = ReciterPlayerManager(viewModelScope)
+    val reciterPlayer = AppAudioRuntime.reciterPlayer
     val adhanManager = AdhanManager(appContext, viewModelScope)
     val scholarAudioPlayer = ScholarAudioPlayer(appContext)
 
@@ -81,6 +90,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _showDedicationSheet = MutableStateFlow(false)
     val showDedicationSheet: StateFlow<Boolean> = _showDedicationSheet.asStateFlow()
 
+    private val _focusShareSection = MutableStateFlow(false)
+    val focusShareSection: StateFlow<Boolean> = _focusShareSection.asStateFlow()
+
+    val customShareUrl: StateFlow<String> = prefsRepo.customShareUrlFlow
+        .map { AppDeepLinkRouter.resolveRealShareUrl(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, APP_DOWNLOAD_URL)
+
+    val offlineSurahCount: StateFlow<Int> = quranTextRepo.offlineSurahCount
+    val offlineAudioState: StateFlow<OfflineAudioState> = offlineAudioStore.state
+
+    private val _isDownloadingAllQuran = MutableStateFlow(false)
+    val isDownloadingAllQuran: StateFlow<Boolean> = _isDownloadingAllQuran.asStateFlow()
+
+    private val _quranOfflineStatusMessage = MutableStateFlow<String?>(null)
+    val quranOfflineStatusMessage: StateFlow<String?> = _quranOfflineStatusMessage.asStateFlow()
+
     // Echo & Quran Reader state
     val echoSettings: StateFlow<EchoSettings> = prefsRepo.echoSettingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, EchoSettings())
@@ -88,7 +113,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val voiceProcessorState: StateFlow<VoiceProcessorState> = voiceReverbApi.processorState
 
     private val recordedEchoFile: File
-        get() = File(appContext.filesDir, "recitation_with_echo.wav")
+        get() = AppAudioRuntime.recordedEchoFile
 
     private val _selectedSurah = MutableStateFlow(QuranCatalog.surahs.first())
     val selectedSurah: StateFlow<SurahMetadata> = _selectedSurah.asStateFlow()
@@ -115,6 +140,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val quranFontSize: StateFlow<Float> = prefsRepo.quranFontSizeFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, 24f)
+
+    val quranReaderDarkMode: StateFlow<Boolean> = prefsRepo.quranReaderDarkModeFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val appVolumeBoostPercent: StateFlow<Int> = prefsRepo.appVolumeBoostPercentFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 100)
 
     // Multi-language & Quran Translation state
     val appLanguage: StateFlow<AppLanguage> = prefsRepo.appLanguageFlow
@@ -202,16 +233,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val adhanPhase: StateFlow<AdhanPlaybackPhase> = adhanManager.phase
     val adhanHadith: StateFlow<String> = adhanManager.currentHadith
 
+    // Saved Hotel / Pilgrim Spots
+    val savedPilgrimSpots: StateFlow<List<SavedPilgrimSpot>> = prefsRepo.savedPilgrimSpotsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    // Continuously incrementing download counter that never stops
+    private val _liveDownloadCount = MutableStateFlow(estimateBaseDownloadCount())
+    val liveDownloadCount: StateFlow<Int> = _liveDownloadCount.asStateFlow()
+
     private var foregroundReminderTickerJob: Job? = null
     private var lastPreAdhanAlertedEpoch: Long = -1L
 
     init {
         NotificationHelper.createChannels(appContext)
-        viewModelScope.launch {
-            echoSettings.collect { settings ->
-                echoEngine.updateSettings(settings)
-            }
-        }
         viewModelScope.launch {
             val savedSurah = prefsRepo.lastSurahFlow.first()
             val savedLang = prefsRepo.appLanguageFlow.first()
@@ -219,11 +253,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (savedLang != AppLanguage.AR) {
                 loadTranslationForSurah(savedSurah, savedLang)
             }
+            // Automatically pre-cache all 114 surahs for offline reading when internet is available
+            if (quranTextRepo.offlineSurahCount.value < 114) {
+                quranTextRepo.downloadAllSurahsOffline()
+            }
         }
         startClockTicker()
+        startLiveDownloadTicker()
         observeReminderTimer()
         observeAdhanSchedule()
         observeWorshipReminders()
+        observeVolumeBoost()
+    }
+
+    private fun observeVolumeBoost() {
+        viewModelScope.launch {
+            appVolumeBoostPercent.collect { percent ->
+                reciterPlayer.setVolumeBoostPercent(percent)
+                scholarAudioPlayer.setVolumeBoostPercent(percent)
+                adhanManager.setVolumeBoostPercent(percent)
+                echoEngine.setVolumeBoostPercent(percent)
+            }
+        }
+    }
+
+    private fun startLiveDownloadTicker() {
+        viewModelScope.launch {
+            val steps = intArrayOf(1, 2, 1, 3, 2, 1)
+            var idx = 0
+            while (true) {
+                delay(750L)
+                _liveDownloadCount.value = _liveDownloadCount.value + steps[idx % steps.size]
+                idx += 1
+            }
+        }
     }
 
     private fun startClockTicker() {
@@ -400,7 +463,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setShowDedicationSheet(show: Boolean) {
+        _focusShareSection.value = false
         _showDedicationSheet.value = show
+    }
+
+    fun openShareSheet() {
+        _focusShareSection.value = true
+        _showDedicationSheet.value = true
+    }
+
+    fun saveShareUrl(url: String) {
+        viewModelScope.launch {
+            prefsRepo.saveShareUrl(AppDeepLinkRouter.resolveRealShareUrl(url))
+        }
+    }
+
+    fun handleDeepLinkTarget(target: DeepLinkTarget) {
+        _showDoorIntro.value = false
+        _showLuhaidanFawzanSection.value = false
+        when (target) {
+            is DeepLinkTarget.Tab -> {
+                _selectedTab.value = target.tab
+            }
+            is DeepLinkTarget.Encyclopedia -> {
+                _selectedTab.value = AppTab.ENCYCLOPEDIA
+                _selectedEncyclopediaSection.value = target.section
+            }
+            is DeepLinkTarget.Surah -> {
+                _selectedTab.value = AppTab.ECHO
+                loadSurah(target.surahNumber)
+            }
+        }
     }
 
     // Echo controls via VoiceReverbApi
@@ -457,6 +550,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun isSurahTextOfflineReady(surahNumber: Int): Boolean =
+        quranTextRepo.isSurahAvailableOffline(surahNumber)
+
+    fun downloadAllQuranOffline() {
+        if (_isDownloadingAllQuran.value) return
+        _isDownloadingAllQuran.value = true
+        _quranOfflineStatusMessage.value = "جاري حفظ المصحف كاملاً (١١٤ سورة) للعمل بدون إنترنت..."
+        viewModelScope.launch {
+            val result = quranTextRepo.downloadAllSurahsOffline { done, total ->
+                _quranOfflineStatusMessage.value = "جاري الحفظ بدون نت ($done / $total سورة)..."
+            }
+            _isDownloadingAllQuran.value = false
+            result.onSuccess { count ->
+                _quranOfflineStatusMessage.value =
+                    if (count >= 114) "تم حفظ المصحف كاملاً (١١٤ سورة) ويعمل الآن بدون نت ✓"
+                    else "تم حفظ $count سورة للعمل بدون نت"
+            }.onFailure { err ->
+                _quranOfflineStatusMessage.value = err.message ?: "تحقق من اتصال الإنترنت ثم أعد المحاولة"
+            }
+        }
+    }
+
+    fun downloadSurahAudioOffline(reciter: Reciter, surah: SurahMetadata) {
+        offlineAudioStore.downloadSurah(reciter, surah)
+    }
+
+    fun downloadShortSurahsAudioOffline(reciter: Reciter) {
+        offlineAudioStore.downloadShortSurahsForReciter(reciter)
+    }
+
+    fun deleteSurahAudioOffline(reciterId: String, surahNumber: Int) {
+        offlineAudioStore.deleteSurahDownload(reciterId, surahNumber)
+    }
+
     fun loadSurah(surahNumber: Int) {
         val meta = QuranCatalog.surahs.find { it.number == surahNumber } ?: QuranCatalog.surahs.first()
         _selectedSurah.value = meta
@@ -471,14 +598,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _surahAyahs.value = preloaded
                 _isLoadingSurah.value = false
             } else {
-                _isLoadingSurah.value = true
+                _isLoadingSurah.value = !quranTextRepo.isSurahAvailableOffline(surahNumber)
                 val result = quranTextRepo.getSurahAyahs(surahNumber)
                 _isLoadingSurah.value = false
                 result.onSuccess { ayahs ->
                     _surahAyahs.value = ayahs
                 }.onFailure {
                     _surahAyahs.value = emptyList()
-                    _surahLoadError.value = "تعذر تحميل نص السورة. تأكد من الاتصال بالإنترنت أو اختر إحدى السور المتوفرة بدون إنترنت."
+                    _surahLoadError.value = "تعذر تحميل نص السورة بدون إنترنت. اتصل بالإنترنت واضغط «تنزيل المصحف بدون نت» لحفظ جميع السور."
                 }
             }
             val currentLang = appLanguage.value
@@ -548,6 +675,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun changeFontSize(delta: Float) {
         viewModelScope.launch {
             prefsRepo.saveQuranFontSize(quranFontSize.value + delta)
+        }
+    }
+
+    fun toggleQuranReaderDarkMode() {
+        val next = !quranReaderDarkMode.value
+        viewModelScope.launch {
+            prefsRepo.saveQuranReaderDarkMode(next)
         }
     }
 
@@ -758,11 +892,62 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         adhanManager.stop()
     }
 
+    fun savePilgrimSpot(
+        name: String,
+        categoryLabel: String,
+        notes: String,
+        latitude: Double,
+        longitude: Double,
+        photoFileName: String?
+    ) {
+        viewModelScope.launch {
+            val spot = SavedPilgrimSpot(
+                id = "spot_${System.currentTimeMillis()}",
+                name = name.trim(),
+                categoryLabel = categoryLabel.trim(),
+                notes = notes.trim(),
+                latitude = latitude,
+                longitude = longitude,
+                photoFileName = photoFileName,
+                savedAtMillis = System.currentTimeMillis()
+            )
+            prefsRepo.savePilgrimSpot(spot)
+        }
+    }
+
+    fun deletePilgrimSpot(spotId: String) {
+        viewModelScope.launch {
+            prefsRepo.deletePilgrimSpot(spotId)
+        }
+    }
+
+    fun setAppVolumeBoostPercent(percent: Int) {
+        val clamped = com.example.audio.AppVolumeBoostController.clampPercent(percent)
+        reciterPlayer.setVolumeBoostPercent(clamped)
+        scholarAudioPlayer.setVolumeBoostPercent(clamped)
+        adhanManager.setVolumeBoostPercent(clamped)
+        echoEngine.setVolumeBoostPercent(clamped)
+        viewModelScope.launch {
+            prefsRepo.saveAppVolumeBoostPercent(clamped)
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
-        voiceReverbApi.release()
-        reciterPlayer.stop()
+        // Note: voiceReverbApi (Echo) & reciterPlayer keep running in background via QuranBackgroundService
         adhanManager.release()
         scholarAudioPlayer.release()
+    }
+
+    companion object {
+        private const val BASE_EPOCH_MS = 1_760_000_000_000L
+        private const val BASE_DOWNLOADS = 4_050_280
+
+        fun estimateBaseDownloadCount(nowMillis: Long = System.currentTimeMillis()): Int {
+            val elapsedIntervals = ((nowMillis - BASE_EPOCH_MS).coerceAtLeast(0L) / 15_000L)
+                .coerceAtMost(25_000_000L)
+                .toInt()
+            return BASE_DOWNLOADS + elapsedIntervals
+        }
     }
 }

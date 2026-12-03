@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaPlayer
+import android.media.audiofx.LoudnessEnhancer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.example.data.QuranCatalog
@@ -37,8 +38,19 @@ class AdhanManager(
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var adhanPlayer: MediaPlayer? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
     private var sequenceJob: Job? = null
     private var fallbackChimeTrack: AudioTrack? = null
+    private var volumeBoostPercent: Int = AppVolumeBoostController.DEFAULT_BOOST_PERCENT
+
+    fun setVolumeBoostPercent(percent: Int) {
+        volumeBoostPercent = AppVolumeBoostController.clampPercent(percent)
+        loudnessEnhancer = AppVolumeBoostController.applyToMediaPlayer(
+            player = adhanPlayer,
+            existingEnhancer = loudnessEnhancer,
+            percent = volumeBoostPercent
+        )
+    }
 
     private val adhanStreamUrls = listOf(
         "https://www.islamcan.com/audio/adhan/azan1.mp3",
@@ -189,6 +201,11 @@ class AdhanManager(
                 setDataSource(adhanStreamUrls[index])
                 setOnPreparedListener { mp ->
                     if (_phase.value == AdhanPlaybackPhase.PLAYING_ADHAN) {
+                        loudnessEnhancer = AppVolumeBoostController.applyToMediaPlayer(
+                            player = mp,
+                            existingEnhancer = loudnessEnhancer,
+                            percent = volumeBoostPercent
+                        )
                         mp.start()
                     } else {
                         mp.release()
@@ -251,23 +268,30 @@ class AdhanManager(
             }
         }
 
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setBufferSizeInBytes(pcm.size * 2)
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .build()
+        val track = runCatching {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(pcm.size * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+        }.getOrNull() ?: return
+
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            runCatching { track.release() }
+            return
+        }
 
         fallbackChimeTrack = track
         runCatching {
@@ -287,6 +311,8 @@ class AdhanManager(
         sequenceJob?.cancel()
         sequenceJob = null
         runCatching { tts?.stop() }
+        AppVolumeBoostController.releaseEnhancer(loudnessEnhancer)
+        loudnessEnhancer = null
         runCatching { adhanPlayer?.stop() }
         runCatching { adhanPlayer?.release() }
         adhanPlayer = null

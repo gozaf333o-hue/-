@@ -113,7 +113,25 @@ object QuranCatalog {
         CityCoordinate("دبي", 25.2048, 55.2708, 4.0),
         CityCoordinate("الكويت", 29.3759, 47.9774, 3.0),
         CityCoordinate("الدوحة", 25.2854, 51.5310, 3.0),
-        CityCoordinate("عمّان", 31.9454, 35.9284, 3.0)
+        CityCoordinate("عمّان", 31.9454, 35.9284, 3.0),
+        CityCoordinate("مسقط", 23.5880, 58.3829, 4.0),
+        CityCoordinate("المنامة", 26.2285, 50.5860, 3.0),
+        CityCoordinate("بغداد", 33.3152, 44.3661, 3.0),
+        CityCoordinate("الدار البيضاء", 33.5731, -7.5898, 1.0),
+        CityCoordinate("تونس", 36.8065, 10.1815, 1.0),
+        CityCoordinate("الجزائر", 36.7538, 3.0588, 1.0),
+        CityCoordinate("إسطنبول", 41.0082, 28.9784, 3.0),
+        CityCoordinate("لندن", 51.5072, -0.1276, 0.0),
+        CityCoordinate("باريس", 48.8566, 2.3522, 1.0),
+        CityCoordinate("برلين", 52.5200, 13.4050, 1.0),
+        CityCoordinate("نيويورك", 40.7128, -74.0060, -5.0),
+        CityCoordinate("تورونتو", 43.6532, -79.3832, -5.0),
+        CityCoordinate("جاكرتا", -6.2088, 106.8456, 7.0),
+        CityCoordinate("كوالالمبور", 3.1390, 101.6869, 8.0),
+        CityCoordinate("إسلام آباد", 33.6844, 73.0479, 5.0),
+        CityCoordinate("دكا", 23.8103, 90.4125, 6.0),
+        CityCoordinate("طشقند", 41.2995, 69.2401, 5.0),
+        CityCoordinate("سيدني", -33.8688, 151.2093, 10.0)
     )
 
     val surahs: List<SurahMetadata> = listOf(

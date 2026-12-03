@@ -71,6 +71,7 @@ import com.example.model.AdhanPlaybackPhase
 import com.example.model.CityCoordinate
 import com.example.model.PrayerTimeEntry
 import com.example.model.PreAdhanSettings
+import com.example.ui.components.QiblaCompassCard
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.SanctuaryAmber
 import com.example.ui.theme.SanctuaryBorder
@@ -204,6 +205,9 @@ fun AdhanScreen(
                 )
             }
         }
+
+        // Live Sensor-Driven Qibla Compass Card
+        QiblaCompassCard(activeCity = activeCity)
 
         // Google Maps & GPS Region Card
         Surface(

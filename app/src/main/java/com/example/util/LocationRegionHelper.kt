@@ -24,6 +24,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.coroutines.resume
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 object LocationRegionHelper {
 
@@ -62,6 +67,19 @@ object LocationRegionHelper {
                 isGpsDetected = true
             )
         )
+    }
+
+    suspend fun captureRawCoordinates(context: Context): Result<Pair<Double, Double>> {
+        if (!hasLocationPermission(context)) {
+            return Result.failure(SecurityException("يرجى السماح بإذن الموقع لالتقاط إحداثيات الفندق أو المبنى بدقة"))
+        }
+        val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            ?: return Result.failure(IllegalStateException("خدمة الموقع غير متوفرة في هذا الجهاز"))
+
+        val location = fetchBestLocation(context, locationManager)
+            ?: return Result.failure(IllegalStateException("تعذر التقاط الموقع الآن. تأكد من تفعيل GPS ثم حاول مرة أخرى."))
+
+        return Result.success(location.latitude to location.longitude)
     }
 
     @SuppressLint("MissingPermission")
@@ -160,7 +178,7 @@ object LocationRegionHelper {
         latitude: Double,
         longitude: Double
     ): String = withContext(Dispatchers.IO) {
-        val geocoder = Geocoder(context, Locale("ar"))
+        val geocoder = Geocoder(context, Locale.forLanguageTag("ar"))
         val address: Address? = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 withTimeoutOrNull(3500L) {
@@ -211,4 +229,103 @@ object LocationRegionHelper {
             runCatching { context.startActivity(fallbackIntent) }
         }
     }
+
+    fun calculateDistanceMeters(
+        lat1: Double,
+        lon1: Double,
+        lat2: Double,
+        lon2: Double
+    ): Double {
+        val earthRadiusMeters = 6_371_000.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val rLat1 = Math.toRadians(lat1)
+        val rLat2 = Math.toRadians(lat2)
+        val a = sin(dLat / 2) * sin(dLat / 2) +
+            cos(rLat1) * cos(rLat2) * sin(dLon / 2) * sin(dLon / 2)
+        val c = 2 * atan2(sqrt(a), sqrt((1.0 - a).coerceAtLeast(0.0)))
+        return earthRadiusMeters * c
+    }
+
+    fun formatDistanceArabic(meters: Double): String {
+        val safe = meters.coerceAtLeast(0.0)
+        return if (safe < 1000.0) {
+            "${safe.roundToInt()} متر"
+        } else {
+            val km = safe / 1000.0
+            String.format(Locale.US, "%.2f كم", km)
+        }
+    }
+
+    fun calculateBearingDegrees(
+        fromLat: Double,
+        fromLon: Double,
+        toLat: Double,
+        toLon: Double
+    ): Double {
+        val lat1 = Math.toRadians(fromLat)
+        val lat2 = Math.toRadians(toLat)
+        val dLon = Math.toRadians(toLon - fromLon)
+        val y = sin(dLon) * cos(lat2)
+        val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon)
+        val deg = Math.toDegrees(atan2(y, x))
+        return (deg + 360.0) % 360.0
+    }
+
+    fun arabicCompassDirection(degrees: Double): String {
+        val norm = ((degrees % 360.0) + 360.0) % 360.0
+        return when {
+            norm < 22.5 || norm >= 337.5 -> "شمال"
+            norm < 67.5 -> "شمال شرق"
+            norm < 112.5 -> "شرق"
+            norm < 157.5 -> "جنوب شرق"
+            norm < 202.5 -> "جنوب"
+            norm < 247.5 -> "جنوب غرب"
+            norm < 292.5 -> "غرب"
+            else -> "شمال غرب"
+        }
+    }
+
+    fun openWalkingDirectionsInGoogleMaps(
+        context: Context,
+        latitude: Double,
+        longitude: Double,
+        label: String
+    ) {
+        val navUri = Uri.parse("google.navigation:q=$latitude,$longitude&mode=w")
+        val navIntent = Intent(Intent.ACTION_VIEW, navUri).apply {
+            setPackage("com.google.android.apps.maps")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val openedNav = runCatching {
+            context.startActivity(navIntent)
+            true
+        }.getOrDefault(false)
+
+        if (!openedNav) {
+            val encodedLabel = Uri.encode(label)
+            val geoUri = Uri.parse("geo:$latitude,$longitude?q=$latitude,$longitude($encodedLabel)")
+            val geoIntent = Intent(Intent.ACTION_VIEW, geoUri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val openedGeo = runCatching {
+                context.startActivity(geoIntent)
+                true
+            }.getOrDefault(false)
+
+            if (!openedGeo) {
+                val webUri = Uri.parse(
+                    "https://www.google.com/maps/dir/?api=1&destination=$latitude,$longitude&travelmode=walking"
+                )
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, webUri).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    )
+                }
+            }
+        }
+    }
 }
+

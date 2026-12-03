@@ -52,6 +52,45 @@ object IslamicEncyclopediaCatalog {
         )
     )
 
+    val answeredDuaTimes: List<SituationalDua> = listOf(
+        SituationalDua(
+            id = "last_third_night",
+            occasionTitle = "١. الثلث الأخير من الليل (وقت السَّحَر)",
+            duaText = "ينزل ربنا تبارك وتعالى كل ليلة إلى السماء الدنيا حين يبقى ثلث الليل الآخر فيقول: من يدعوني فأستجيب له؟ من يسألني فأعطيه؟ من يستغفرني فأغفر له؟",
+            source = "متفق عليه — صحيح البخاري ومسلم"
+        ),
+        SituationalDua(
+            id = "between_adhan_iqamah",
+            occasionTitle = "٢. بين الأذان والإقامة وعند النداء",
+            duaText = "الدعاء لا يُرد بين الأذان والإقامة، ويُستحب الإكثار من السؤال في تلك الدقائق المباركة قبل إقامة الصلاة.",
+            source = "رواه أبو داود والترمذي وصححه الألباني"
+        ),
+        SituationalDua(
+            id = "sujood",
+            occasionTitle = "٣. أثناء السجود في الصلاة",
+            duaText = "أقرب ما يكون العبد من ربه وهو ساجد؛ فأكثروا فيه من الدعاء بخيري الدنيا والآخرة.",
+            source = "صحيح مسلم"
+        ),
+        SituationalDua(
+            id = "friday_hour",
+            occasionTitle = "٤. ساعة الإجابة يوم الجمعة (وآخر ساعة بعد العصر)",
+            duaText = "في يوم الجمعة ساعة لا يوافقها عبد مسلم وهو قائم يصلي يسأل الله شيئاً إلا أعطاه إياه، وأرجاها آخر ساعة بعد صلاة العصر إلى المغرب.",
+            source = "متفق عليه وأحمد وأبو داود"
+        ),
+        SituationalDua(
+            id = "arafah_and_ramadan",
+            occasionTitle = "٥. يوم عرفة وليلة القدر وعند الفطر للصائم",
+            duaText = "خير الدعاء دعاء يوم عرفة، وللصائم دعوة لا تُرد حين يفطر، وليلة القدر تُفتح فيها أبواب الرحمة والقبول.",
+            source = "الترمذي وابن ماجه"
+        ),
+        SituationalDua(
+            id = "rain_zamzam_tashahhud",
+            occasionTitle = "٦. عند نزول المطر وشرب زمزم وآخر الصلاة",
+            duaText = "تُرجى الإجابة عند نزول الغيث، وبعد التشهد الأخير وقبل السلام من المكتوبة، وعند شرب ماء زمزم لما شُرب له، وفي السفر ودعوة الوالد لولده.",
+            source = "صحيح مسلم والسنن"
+        )
+    )
+
     val prayerGuides: List<PrayerGuide> = listOf(
         PrayerGuide(
             id = "regular_prayer",

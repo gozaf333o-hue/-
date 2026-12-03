@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
@@ -489,6 +490,87 @@ fun WorshipScreen(
                             text = dua.source,
                             style = MaterialTheme.typography.labelMedium,
                             color = SanctuarySage
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Times When Allah Responds to Dua (أوقات استجابة الدعاء)
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = SanctuaryCard,
+            border = BorderStroke(1.dp, SanctuaryGold.copy(alpha = 0.5f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("answered_dua_times_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = SanctuaryGoldBright
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(
+                        text = "أوقات وأحوال استجابة الدعاء",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = SanctuaryGoldBright,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                IslamicEncyclopediaCatalog.answeredDuaTimes.forEachIndexed { idx, entry ->
+                    if (idx > 0) HorizontalDivider(color = SanctuaryBorder)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = entry.occasionTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = SanctuaryGoldBright,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = entry.duaText,
+                            fontFamily = AmiriFontFamily,
+                            fontSize = 18.sp,
+                            lineHeight = 29.sp,
+                            color = SanctuaryIvory
+                        )
+                        Text(
+                            text = entry.source,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SanctuarySage
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = SanctuaryBorder)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = SanctuaryEmerald.copy(alpha = 0.6f),
+                    border = BorderStroke(1.dp, SanctuaryGold.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "هل الله يسمعك عندما تكلمه؟ وكيف تناجيه؟",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = SanctuaryGoldBright,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "نعم، الله هو السميع القريب المجيب ﴿وَنَحْنُ أَقْرَبُ إِلَيْهِ مِنْ حَبْلِ الْوَرِيدِ﴾ يسمع همس قلبك ودعاءك بغير واسطة. وتناجيه بالصلاة والسجود («إذا قام أحدكم يصلي فإنما يناجي ربه»)، والدعاء الصادق، وتلاوة القرآن الكريم.",
+                            fontFamily = AmiriFontFamily,
+                            fontSize = 18.sp,
+                            lineHeight = 28.sp,
+                            color = SanctuaryIvory
                         )
                     }
                 }

@@ -9,6 +9,7 @@ import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.EnvironmentalReverb
+import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.NoiseSuppressor
 import android.media.audiofx.PresetReverb
 import android.os.Process
@@ -184,6 +185,35 @@ class QuranEchoEngine : VoiceReverbApi {
 
     private var recordingPlayer: MediaPlayer? = null
 
+    @Volatile
+    private var volumeBoostPercent: Int = AppVolumeBoostController.DEFAULT_BOOST_PERCENT
+
+    @Volatile
+    private var recordingEnhancer: LoudnessEnhancer? = null
+
+    @Volatile
+    private var monitorEnhancer: LoudnessEnhancer? = null
+
+    fun setVolumeBoostPercent(percent: Int) {
+        volumeBoostPercent = AppVolumeBoostController.clampPercent(percent)
+        recordingEnhancer = AppVolumeBoostController.applyToMediaPlayer(
+            player = recordingPlayer,
+            existingEnhancer = recordingEnhancer,
+            percent = volumeBoostPercent
+        )
+        runCatching {
+            val gainMb = AppVolumeBoostController.computeBoostMillibels(volumeBoostPercent)
+            monitorEnhancer?.let {
+                if (gainMb > 0) {
+                    it.setTargetGain(gainMb)
+                    it.enabled = true
+                } else {
+                    it.enabled = false
+                }
+            }
+        }
+    }
+
     override fun updateSettings(settings: EchoSettings) {
         currentSettings = settings
         _effectSettings.value = settings
@@ -291,8 +321,13 @@ class QuranEchoEngine : VoiceReverbApi {
                         .build()
                 )
                 setDataSource(file.absolutePath)
-                setOnPreparedListener {
-                    it.start()
+                setOnPreparedListener { mp ->
+                    recordingEnhancer = AppVolumeBoostController.applyToMediaPlayer(
+                        player = mp,
+                        existingEnhancer = recordingEnhancer,
+                        percent = volumeBoostPercent
+                    )
+                    mp.start()
                     _processorState.value = _processorState.value.copy(
                         isPlayingRecording = true,
                         errorMessage = null
@@ -320,6 +355,8 @@ class QuranEchoEngine : VoiceReverbApi {
     }
 
     override fun stopPlayback() {
+        AppVolumeBoostController.releaseEnhancer(recordingEnhancer)
+        recordingEnhancer = null
         runCatching { recordingPlayer?.stop() }
         runCatching { recordingPlayer?.release() }
         recordingPlayer = null
@@ -434,6 +471,11 @@ class QuranEchoEngine : VoiceReverbApi {
         }.getOrDefault(false)
 
         applyHardwareReverbSettings(currentSettings)
+        monitorEnhancer = AppVolumeBoostController.createOrUpdateEnhancerForSession(
+            audioSessionId = audioTrack.audioSessionId,
+            existingEnhancer = monitorEnhancer,
+            percent = volumeBoostPercent
+        )
 
         val aec = if (AcousticEchoCanceler.isAvailable()) {
             runCatching {
@@ -485,9 +527,11 @@ class QuranEchoEngine : VoiceReverbApi {
                 audioRecord.startRecording()
                 audioTrack.play()
 
+                var consecutiveReadErrors = 0
                 while (shouldRun) {
                     val readCount = audioRecord.read(inputBuffer, 0, frameSize)
                     if (readCount > 0) {
+                        consecutiveReadErrors = 0
                         val level = processor.processBuffer(
                             input = inputBuffer,
                             output = outputBuffer,
@@ -508,6 +552,15 @@ class QuranEchoEngine : VoiceReverbApi {
                             stream.write(pcmByteBuffer, 0, readCount * 2)
                             recordedBytesCount += readCount * 2
                         }
+                    } else if (readCount < 0) {
+                        consecutiveReadErrors++
+                        if (consecutiveReadErrors >= 20) {
+                            val msg = "تعذر قراءة الصوت من الميكروفون"
+                            _errorMessage.value = msg
+                            _processorState.value = _processorState.value.copy(errorMessage = msg)
+                            break
+                        }
+                        runCatching { Thread.sleep(15) }
                     }
                 }
             } catch (e: Exception) {
@@ -532,6 +585,8 @@ class QuranEchoEngine : VoiceReverbApi {
                 runCatching { ns?.release() }
                 runCatching { envReverb?.release() }
                 runCatching { presetReverb?.release() }
+                AppVolumeBoostController.releaseEnhancer(monitorEnhancer)
+                monitorEnhancer = null
                 envReverb = null
                 presetReverb = null
                 runCatching {

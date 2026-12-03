@@ -10,11 +10,18 @@ enum class AppTab(val route: String, val label: String) {
 
 enum class EncyclopediaSection(val label: String) {
     NOOR_DARB("نور على الدرب"),
+    HARAMAIN_MAPS("خرائط الحرمين"),
+    MY_LOCATION("موقعي والفندق"),
+    PILGRIM_TRANSLATOR("مترجم الحجيج"),
+    TELECOM_CARRIERS("شركات الاتصالات والشرائح"),
+    ADHKAR_SABAH_MASAA("أذكار الصباح والمساء"),
+    PROPHETS("قصص الأنبياء وصناعاتهم"),
+    ANGELS_AND_NATIONS("الملائكة والأقوام السابقة"),
+    QURAN_ETHICS_CREATION("الأخلاق والخلق في القرآن"),
     UMRAH("صفة العمرة"),
     HAJJ("صفة الحج"),
     SEERAH("السيرة النبوية"),
     PRAYER_GUIDES("صفة الصلوات"),
-    PROPHETS("الأنبياء الـ٢٥"),
     HUMAN_BODY("آيات جسم الإنسان")
 }
 
@@ -209,6 +216,46 @@ data class ProphetInfo(
     val name: String,
     val title: String,
     val commandFromAllah: String,
+    val quranReference: String
+)
+
+enum class DhikrTimeFilter(val label: String) {
+    MORNING("أذكار الصباح"),
+    EVENING("أذكار المساء")
+}
+
+data class MorningEveningDhikr(
+    val id: String,
+    val title: String,
+    val morningText: String,
+    val eveningText: String = morningText,
+    val repeatCount: Int,
+    val virtueNote: String,
+    val source: String
+)
+
+data class ProphetStoryDetail(
+    val number: Int,
+    val craftOrProfession: String,
+    val storyNarrative: String,
+    val keyLesson: String
+)
+
+data class AngelProfile(
+    val id: String,
+    val name: String,
+    val title: String,
+    val assignedDuty: String,
+    val evidenceNote: String
+)
+
+data class AncientNationRecord(
+    val id: String,
+    val nationName: String,
+    val prophetSent: String,
+    val civilizationAndHomes: String,
+    val sinAndRejection: String,
+    val punishmentSentByAllah: String,
     val quranReference: String
 )
 

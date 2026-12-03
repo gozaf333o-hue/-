@@ -1,0 +1,19 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": ["TEAM_ID.com.aistudio.sadaquran.ymahdi"],
+        "components": [
+          { "/": "/download*", "comment": "Smart iOS/Android landing page" },
+          { "/": "/open*", "comment": "Universal open route" },
+          { "/": "/surah/*", "comment": "Open specific Surah" },
+          { "/": "/umrah*", "comment": "Open Umrah guide" },
+          { "/": "/hajj*", "comment": "Open Hajj guide" },
+          { "/": "/reciters*", "comment": "Open Reciters player" },
+          { "/": "/adhan*", "comment": "Open Adhan & prayer times" }
+        ]
+      }
+    ]
+  }
+}

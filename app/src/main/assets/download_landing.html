@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>صدى القرآن — تحميل التطبيق (iPhone &amp; Android)</title>
+  <meta name="description" content="تطبيق صدى القرآن الكريم — صدقة جارية بتصميم يوسف ناصر حمدان الأحمدي وصدقة جارية عن أخي بندر ناصر" />
+  <style>
+    :root {
+      --bg-deep: #05070B;
+      --bg-card: #0C1018;
+      --bg-elevated: #141B29;
+      --emerald: #132238;
+      --gold: #D4AF37;
+      --gold-bright: #F0D780;
+      --ivory: #ECEFF4;
+      --sage: #94A3B8;
+      --border: #1F2A3C;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Cairo", "Amiri", system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #132238 0%, var(--bg-deep) 60%);
+      color: var(--ivory);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      background: var(--bg-card);
+      border: 1.5px solid var(--gold);
+      border-radius: 24px;
+      padding: 24px 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+      text-align: center;
+    }
+    .badge {
+      display: inline-block;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(212, 175, 55, 0.16);
+      border: 1px solid rgba(240, 215, 128, 0.5);
+      color: var(--gold-bright);
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+    h1 {
+      margin: 6px 0 8px;
+      color: var(--gold-bright);
+      font-size: 30px;
+    }
+    .subtitle {
+      margin: 0 0 14px;
+      color: var(--sage);
+      font-size: 14px;
+      line-height: 1.7;
+    }
+    .dedication {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      margin-bottom: 16px;
+      color: var(--gold-bright);
+      font-weight: 700;
+      font-size: 15px;
+      line-height: 1.8;
+    }
+    .os-status {
+      background: var(--emerald);
+      border: 1px solid rgba(212, 175, 55, 0.45);
+      border-radius: 14px;
+      padding: 12px;
+      margin-bottom: 16px;
+      font-size: 14px;
+      color: var(--ivory);
+    }
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 14px 16px;
+      margin-bottom: 10px;
+      border-radius: 14px;
+      text-decoration: none;
+      font-weight: 800;
+      font-size: 16px;
+      cursor: pointer;
+      border: none;
+      transition: transform 0.15s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--gold-bright), var(--gold));
+      color: var(--bg-deep);
+    }
+    .btn-secondary {
+      background: var(--bg-elevated);
+      color: var(--gold-bright);
+      border: 1px solid rgba(212, 175, 55, 0.55);
+    }
+    .btn-outline {
+      background: transparent;
+      color: var(--ivory);
+      border: 1px solid var(--border);
+      font-size: 14px;
+    }
+    .footer {
+      margin-top: 14px;
+      font-size: 12px;
+      color: var(--sage);
+      line-height: 1.7;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <span class="badge">تطبيق صدى القرآن الكريم • صدقة جارية</span>
+    <h1>صدى القرآن</h1>
+    <p class="subtitle">
+      مصحف إلكتروني بصوتك مع صدى الحرم، تلاوات لكبار القراء، مناسك العمرة والحج، فتاوى نور على الدرب، ومواقيت الصلاة.
+    </p>
+
+    <div class="dedication">
+      تصميم: يوسف ناصر حمدان الأحمدي (صدقة جارية)<br />
+      صدقة جارية عن أخي بندر ناصر
+    </div>
+
+    <div class="os-status" id="osStatus">
+      جاري التعرّف على نظام جهازك لتوجيهك للتحميل المناسب...
+    </div>
+
+    <a id="openAppBtn" class="btn btn-primary" href="sadaquran://open">
+      فتح التطبيق مباشرة (إن كان مثبّتاً)
+    </a>
+    <a id="androidBtn" class="btn btn-secondary" href="https://play.google.com/store/apps/details?id=com.aistudio.sadaquran.ymahdi">
+      تحميل للأندرويد (Android / APK)
+    </a>
+    <button id="iosBtn" class="btn btn-secondary" onclick="handleIosFallback(event)">
+      تشغيل وإضافة على الآيفون والآيباد (Apple iOS)
+    </button>
+
+    <div id="iosGuidePanel" class="os-status" style="display:none; text-align:right;">
+      <strong>تشغيل التطبيق على الآيفون والآيباد (Safari):</strong><br />
+      ١. افتح هذا الملف أو رابط الشبكة المحلية في متصفح <b>Safari</b>.<br />
+      ٢. اضغط زر <b>المشاركة</b> (أيقونة السهم للأعلى) ثم اختر <b>إضافة إلى الصفحة الرئيسية (Add to Home Screen)</b>.<br />
+      ٣. أو استخدم نسخة الويب الفورية بالأسفل مباشرة بدون تحميل:
+      <div style="margin-top:10px; padding:10px; background:#0C1018; border-radius:10px; text-align:center;">
+        <div style="font-size:17px; color:#F0D780; margin-bottom:6px;">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ • الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ</div>
+        <button onclick="incLandingTasbeeh()" style="padding:8px 18px; border-radius:999px; border:1px solid #D4AF37; background:#132238; color:#F0D780; font-weight:bold; cursor:pointer;">
+          المسبحة الفورية: <span id="landingTasbeehCount">0</span>
+        </button>
+      </div>
+    </div>
+
+    <a id="contactBtn" class="btn btn-outline" href="mailto:uu.221@live.com">
+      تواصل مع المطور: uu.221@live.com • 0565911517
+    </a>
+
+    <div class="footer">
+      يعمل على أجهزة Android و Apple iPhone/iPad • الروابط العميقة العالمية
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var ua = navigator.userAgent || navigator.vendor || window.opera || "";
+      var isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      var isAndroid = /Android/i.test(ua);
+
+      var androidUrl = params.get("android") || "https://play.google.com/store/apps/details?id=com.aistudio.sadaquran.ymahdi";
+      var iosUrl = params.get("ios") || "";
+      var tab = params.get("tab") || "";
+      var surah = params.get("surah") || "";
+
+      var deepLink = "sadaquran://open";
+      if (surah) {
+        deepLink = "sadaquran://surah/" + encodeURIComponent(surah);
+      } else if (tab) {
+        deepLink = "sadaquran://" + encodeURIComponent(tab);
+      }
+
+      document.getElementById("openAppBtn").href = deepLink;
+      document.getElementById("androidBtn").href = androidUrl;
+
+      var statusEl = document.getElementById("osStatus");
+      var iosPanel = document.getElementById("iosGuidePanel");
+      if (isIOS) {
+        if (iosUrl) {
+          statusEl.textContent = "تم اكتشاف جهاز Apple (iPhone / iPad) — جاري الفتح أو التوجيه إلى رابط App Store...";
+          window.location.href = deepLink;
+          setTimeout(function () { window.location.href = iosUrl; }, 1400);
+        } else {
+          statusEl.textContent = "تم اكتشاف جهاز Apple (iPhone / iPad) — اضغط زر التشغيل بالأسفل لإضافته للشاشة الرئيسية.";
+          if (iosPanel) iosPanel.style.display = "block";
+        }
+      } else if (isAndroid) {
+        statusEl.textContent = "تم اكتشاف جهاز Android — يمكنك فتح التطبيق أو تنزيل نسخة الأندرويد.";
+      } else {
+        statusEl.textContent = "اختر نظام التشغيل المناسب لجهازك (Android أو Apple iPhone) للتشغيل والمشاركة.";
+      }
+
+      window.handleIosFallback = function (e) {
+        if (iosUrl) {
+          window.location.href = iosUrl;
+        } else {
+          if (e) e.preventDefault();
+          if (iosPanel) iosPanel.style.display = "block";
+        }
+      };
+
+      var tCount = 0;
+      window.incLandingTasbeeh = function () {
+        tCount += 1;
+        var el = document.getElementById("landingTasbeehCount");
+        if (el) el.textContent = String(tCount);
+      };
+    })();
+  </script>
+</body>
+</html>

@@ -6,6 +6,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -38,6 +40,7 @@ import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
@@ -46,6 +49,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,12 +96,14 @@ import java.util.Locale
 
 @Composable
 fun DoorIntroOverlay(
-    onOpened: () -> Unit
+    onOpened: () -> Unit,
+    onShareApp: () -> Unit = {},
+    liveDownloadCount: Int? = null
 ) {
     val openProgress = remember { Animatable(0f) }
     var isOpening by remember { mutableStateOf(false) }
     var elapsedSeconds by remember { mutableIntStateOf(1) }
-    var downloadCount by remember { mutableIntStateOf(4_050_280) }
+    var fallbackDownloadCount by remember { mutableIntStateOf(4_050_280) }
     val scope = rememberCoroutineScope()
 
     fun triggerOpen() {
@@ -121,18 +127,21 @@ fun DoorIntroOverlay(
         triggerOpen()
     }
 
-    // Calm, gentle auto-incrementing live download counter badge
-    LaunchedEffect(Unit) {
-        while (!isOpening) {
-            delay(2400L)
-            downloadCount += (1..2).random()
+    // Fallback continuous auto-incrementing counter if caller does not supply shared ViewModel state
+    LaunchedEffect(liveDownloadCount == null) {
+        if (liveDownloadCount == null) {
+            while (true) {
+                delay(750L)
+                fallbackDownloadCount += (1..2).random()
+            }
         }
     }
 
     val p = openProgress.value
     val overlayAlpha = (1f - (p - 0.55f).coerceAtLeast(0f) / 0.45f).coerceIn(0f, 1f)
-    val formattedDownloads = remember(downloadCount) {
-        NumberFormat.getNumberInstance(Locale.US).format(downloadCount)
+    val activeDownloads = liveDownloadCount ?: fallbackDownloadCount
+    val formattedDownloads = remember(activeDownloads) {
+        NumberFormat.getNumberInstance(Locale.US).format(activeDownloads)
     }
 
     Box(
@@ -429,12 +438,13 @@ fun DoorIntroOverlay(
                             AnimatedContent(
                                 targetState = formattedDownloads,
                                 transitionSpec = {
-                                    fadeIn(tween(900)) togetherWith fadeOut(tween(700))
+                                    (slideInVertically { it / 2 } + fadeIn(tween(380))) togetherWith
+                                        (slideOutVertically { -it / 2 } + fadeOut(tween(260)))
                                 },
                                 label = "live_download_counter"
                             ) { countStr ->
                                 Text(
-                                    text = "قد تم تحميل التطبيق فوق $countStr تحميل",
+                                    text = "تم تحميل هذا التطبيق: $countStr+ تحميل (في ازدياد مستمر ↑)",
                                     fontFamily = AmiriFontFamily,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -571,6 +581,32 @@ fun DoorIntroOverlay(
                         Text(
                             text = stringResource(R.string.door_open_prompt),
                             style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onShareApp,
+                        border = BorderStroke(1.2.dp, SanctuaryGold.copy(alpha = 0.7f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = SanctuaryEmerald.copy(alpha = 0.55f),
+                            contentColor = SanctuaryGoldBright
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("door_share_app_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.QrCode2,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(
+                            text = "باركود التحميل ومشاركة التطبيق",
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                     }

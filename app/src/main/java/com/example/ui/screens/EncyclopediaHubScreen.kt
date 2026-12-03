@@ -21,13 +21,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CellTower
 import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Landscape
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Mosque
 import androidx.compose.material.icons.rounded.PersonSearch
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Terrain
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -50,9 +58,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.IslamicEncyclopediaCatalog
+import com.example.data.ProphetStoriesCatalog
 import com.example.data.QuranCatalog
 import com.example.localization.LocalAppStrings
 import com.example.model.EncyclopediaSection
+import com.example.model.SavedPilgrimSpot
 import com.example.model.ScholarEntry
 import com.example.ui.theme.AmiriFontFamily
 import com.example.ui.theme.SanctuaryBorder
@@ -69,8 +79,11 @@ import com.example.ui.theme.SanctuarySage
 fun EncyclopediaHubScreen(
     selectedSection: EncyclopediaSection,
     playingScholarEntryId: String?,
+    savedPilgrimSpots: List<SavedPilgrimSpot>,
     onSelectSection: (EncyclopediaSection) -> Unit,
     onToggleScholarAudio: (ScholarEntry) -> Unit,
+    onSavePilgrimSpot: (name: String, categoryLabel: String, notes: String, latitude: Double, longitude: Double, photoFileName: String?) -> Unit,
+    onDeletePilgrimSpot: (spotId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -92,20 +105,34 @@ fun EncyclopediaHubScreen(
                     val selected = section == selectedSection
                     val icon = when (section) {
                         EncyclopediaSection.NOOR_DARB -> Icons.Rounded.AutoStories
+                        EncyclopediaSection.HARAMAIN_MAPS -> Icons.Rounded.Map
+                        EncyclopediaSection.MY_LOCATION -> Icons.Rounded.Place
+                        EncyclopediaSection.PILGRIM_TRANSLATOR -> Icons.Rounded.Translate
+                        EncyclopediaSection.TELECOM_CARRIERS -> Icons.Rounded.CellTower
+                        EncyclopediaSection.ADHKAR_SABAH_MASAA -> Icons.Rounded.WbSunny
+                        EncyclopediaSection.PROPHETS -> Icons.Rounded.PersonSearch
+                        EncyclopediaSection.ANGELS_AND_NATIONS -> Icons.Rounded.Landscape
+                        EncyclopediaSection.QURAN_ETHICS_CREATION -> Icons.Rounded.AutoAwesome
                         EncyclopediaSection.UMRAH -> Icons.Rounded.Explore
                         EncyclopediaSection.HAJJ -> Icons.Rounded.Terrain
-                        EncyclopediaSection.SEERAH -> Icons.Rounded.MenuBook
+                        EncyclopediaSection.SEERAH -> Icons.AutoMirrored.Rounded.MenuBook
                         EncyclopediaSection.PRAYER_GUIDES -> Icons.Rounded.Mosque
-                        EncyclopediaSection.PROPHETS -> Icons.Rounded.PersonSearch
                         EncyclopediaSection.HUMAN_BODY -> Icons.Rounded.AccessibilityNew
                     }
                     val sectionLabel = when (section) {
                         EncyclopediaSection.NOOR_DARB -> strings.secNoorDarb
+                        EncyclopediaSection.HARAMAIN_MAPS -> strings.secHaramainMaps
+                        EncyclopediaSection.MY_LOCATION -> strings.secMyLocation
+                        EncyclopediaSection.PILGRIM_TRANSLATOR -> strings.secPilgrimTranslator
+                        EncyclopediaSection.TELECOM_CARRIERS -> strings.secTelecomCarriers
+                        EncyclopediaSection.ADHKAR_SABAH_MASAA -> strings.secAdhkarSabahMasaa
+                        EncyclopediaSection.PROPHETS -> strings.secProphets
+                        EncyclopediaSection.ANGELS_AND_NATIONS -> strings.secAngelsAndNations
+                        EncyclopediaSection.QURAN_ETHICS_CREATION -> strings.secQuranEthicsCreation
                         EncyclopediaSection.UMRAH -> strings.secUmrah
                         EncyclopediaSection.HAJJ -> strings.secHajj
                         EncyclopediaSection.SEERAH -> strings.secSeerah
                         EncyclopediaSection.PRAYER_GUIDES -> strings.secPrayerGuides
-                        EncyclopediaSection.PROPHETS -> strings.secProphets
                         EncyclopediaSection.HUMAN_BODY -> strings.secHumanBody
                     }
                     FilterChip(
@@ -140,6 +167,34 @@ fun EncyclopediaHubScreen(
                     onToggleAudio = onToggleScholarAudio
                 )
             }
+            EncyclopediaSection.HARAMAIN_MAPS -> {
+                HaramainMapsScreen()
+            }
+            EncyclopediaSection.MY_LOCATION -> {
+                MySavedLocationScreen(
+                    savedSpots = savedPilgrimSpots,
+                    onSaveSpot = onSavePilgrimSpot,
+                    onDeleteSpot = onDeletePilgrimSpot
+                )
+            }
+            EncyclopediaSection.PILGRIM_TRANSLATOR -> {
+                PilgrimTranslatorScreen()
+            }
+            EncyclopediaSection.TELECOM_CARRIERS -> {
+                TelecomCarriersScreen()
+            }
+            EncyclopediaSection.ADHKAR_SABAH_MASAA -> {
+                AdhkarSabahMasaaScreen()
+            }
+            EncyclopediaSection.PROPHETS -> {
+                ProphetsSection()
+            }
+            EncyclopediaSection.ANGELS_AND_NATIONS -> {
+                AngelsAndNationsScreen()
+            }
+            EncyclopediaSection.QURAN_ETHICS_CREATION -> {
+                QuranCreationEthicsScreen()
+            }
             EncyclopediaSection.UMRAH -> {
                 UmrahSection()
             }
@@ -151,9 +206,6 @@ fun EncyclopediaHubScreen(
             }
             EncyclopediaSection.PRAYER_GUIDES -> {
                 PrayerGuidesSection()
-            }
-            EncyclopediaSection.PROPHETS -> {
-                ProphetsSection()
             }
             EncyclopediaSection.HUMAN_BODY -> {
                 HumanBodySignsSection()
@@ -392,8 +444,13 @@ private fun ProphetsSection() {
         if (q.isBlank()) {
             IslamicEncyclopediaCatalog.all25Prophets
         } else {
-            IslamicEncyclopediaCatalog.all25Prophets.filter {
-                it.name.contains(q) || it.commandFromAllah.contains(q) || it.title.contains(q)
+            IslamicEncyclopediaCatalog.all25Prophets.filter { prophet ->
+                val detail = ProphetStoriesCatalog.detailsByNumber[prophet.number]
+                prophet.name.contains(q) ||
+                    prophet.commandFromAllah.contains(q) ||
+                    prophet.title.contains(q) ||
+                    (detail?.craftOrProfession?.contains(q) == true) ||
+                    (detail?.storyNarrative?.contains(q) == true)
             }
         }
     }
@@ -402,11 +459,11 @@ private fun ProphetsSection() {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("ابحث باسم النبي (نوح، إبراهيم، يوسف، يونس، عيسى...)") },
+            placeholder = { Text("ابحث باسم النبي أو قصته أو صناعته (إدريس الخياطة، داود، نوح...)") },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Rounded.Search,
-                    contentDescription = "بحث في الأنبياء",
+                    contentDescription = "بحث في قصص الأنبياء وصناعاتهم",
                     tint = SanctuaryGold
                 )
             },
@@ -430,14 +487,54 @@ private fun ProphetsSection() {
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = SanctuaryEmerald,
+                    border = BorderStroke(1.dp, SanctuaryGold.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "أسماء الرسل والأنبياء الـ ٢٥ في القرآن بالكامل وقصصهم وصناعاتهم",
+                            fontFamily = AmiriFontFamily,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SanctuaryGoldBright
+                        )
+                        Text(
+                            text = "أولو العزم الخمسة من الرسل: ${ProphetStoriesCatalog.uluAlAzmMessengers.joinToString(" • ")}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SanctuaryIvory,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "القائمة الكاملة: " + IslamicEncyclopediaCatalog.all25Prophets.joinToString("، ") {
+                                it.name.substringBefore(" عليه").substringBefore(" صلى")
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            lineHeight = 20.sp,
+                            color = SanctuaryGoldBright
+                        )
+                    }
+                }
+            }
+
             items(filtered, key = { it.number }) { prophet ->
+                val storyDetail = ProphetStoriesCatalog.detailsByNumber[prophet.number]
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = SanctuaryCard,
                     border = BorderStroke(1.dp, SanctuaryBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
@@ -468,20 +565,82 @@ private fun ProphetsSection() {
                                 )
                             }
                         }
+
+                        if (storyDetail != null) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = SanctuaryElevated,
+                                border = BorderStroke(1.dp, SanctuaryGold.copy(alpha = 0.4f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Build,
+                                        contentDescription = null,
+                                        tint = SanctuaryGoldBright,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "صناعته ومهنته: ${storyDetail.craftOrProfession}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = SanctuaryGoldBright,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
                         HorizontalDivider(color = SanctuaryBorder)
+
+                        if (storyDetail != null) {
+                            Text(
+                                text = "قصته في القرآن:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = SanctuaryGoldBright,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = storyDetail.storyNarrative,
+                                fontFamily = AmiriFontFamily,
+                                fontSize = 18.sp,
+                                lineHeight = 29.sp,
+                                color = SanctuaryIvory
+                            )
+                        }
+
                         Text(
-                            text = "بماذا أمره الله ورسالته:",
+                            text = "رسالته وأمر الله له:",
                             style = MaterialTheme.typography.labelMedium,
                             color = SanctuaryGoldBright,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = prophet.commandFromAllah,
-                            fontFamily = AmiriFontFamily,
-                            fontSize = 18.sp,
-                            lineHeight = 29.sp,
-                            color = SanctuaryIvory
+                            style = MaterialTheme.typography.bodyMedium,
+                            lineHeight = 22.sp,
+                            color = SanctuarySage
                         )
+
+                        if (storyDetail != null) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = SanctuaryEmerald.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "العبرة المستفادة: ${storyDetail.keyLesson}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    lineHeight = 20.sp,
+                                    color = SanctuaryGoldBright,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+
                         Text(
                             text = "المرجع: ${prophet.quranReference}",
                             style = MaterialTheme.typography.labelMedium,

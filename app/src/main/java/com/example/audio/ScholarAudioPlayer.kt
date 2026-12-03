@@ -3,6 +3,7 @@ package com.example.audio
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.media.audiofx.LoudnessEnhancer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.example.model.LuhaidanFawzanEntry
@@ -33,6 +34,17 @@ class ScholarAudioPlayer(private val context: Context) {
 
     private var tts: TextToSpeech? = null
     private var mediaPlayer: MediaPlayer? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var volumeBoostPercent: Int = AppVolumeBoostController.DEFAULT_BOOST_PERCENT
+
+    fun setVolumeBoostPercent(percent: Int) {
+        volumeBoostPercent = AppVolumeBoostController.clampPercent(percent)
+        loudnessEnhancer = AppVolumeBoostController.applyToMediaPlayer(
+            player = mediaPlayer,
+            existingEnhancer = loudnessEnhancer,
+            percent = volumeBoostPercent
+        )
+    }
 
     init {
         tts = TextToSpeech(context.applicationContext) { status ->
@@ -105,7 +117,14 @@ class ScholarAudioPlayer(private val context: Context) {
                             .build()
                     )
                     setDataSource(audioUrl)
-                    setOnPreparedListener { it.start() }
+                    setOnPreparedListener { mp ->
+                        loudnessEnhancer = AppVolumeBoostController.applyToMediaPlayer(
+                            player = mp,
+                            existingEnhancer = loudnessEnhancer,
+                            percent = volumeBoostPercent
+                        )
+                        mp.start()
+                    }
                     setOnCompletionListener { clearPlayback() }
                     setOnErrorListener { _, _, _ ->
                         speakClipText(id, title, scholarLabel, durationLabel, speechText)
@@ -177,6 +196,8 @@ class ScholarAudioPlayer(private val context: Context) {
 
     fun stop() {
         runCatching { tts?.stop() }
+        AppVolumeBoostController.releaseEnhancer(loudnessEnhancer)
+        loudnessEnhancer = null
         runCatching { mediaPlayer?.stop() }
         runCatching { mediaPlayer?.release() }
         mediaPlayer = null

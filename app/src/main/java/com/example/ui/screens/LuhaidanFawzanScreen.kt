@@ -26,9 +26,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -154,7 +154,7 @@ fun LuhaidanFawzanScreen(
                     )
                 }
                 Icon(
-                    imageVector = Icons.Rounded.MenuBook,
+                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                     contentDescription = null,
                     tint = SanctuaryGoldBright,
                     modifier = Modifier.size(22.dp)
@@ -626,6 +626,10 @@ private fun shareEntryViaWhatsApp(context: Context, entry: LuhaidanFawzanEntry) 
             },
             "مشاركة الفائدة"
         )
-        runCatching { context.startActivity(chooser) }
+        runCatching { context.startActivity(chooser) }.onFailure {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("فائدة علمية", text))
+            Toast.makeText(context, "تم نسخ الفائدة ورابط البرنامج في الحافظة", Toast.LENGTH_SHORT).show()
+        }
     }
 }

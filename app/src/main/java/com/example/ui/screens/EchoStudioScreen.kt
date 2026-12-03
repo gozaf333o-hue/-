@@ -2,11 +2,14 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -31,13 +34,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TextDecrease
 import androidx.compose.material.icons.rounded.TextIncrease
@@ -92,8 +102,17 @@ import com.example.model.AyahTranslation
 import com.example.model.EchoPreset
 import com.example.model.EchoSettings
 import com.example.model.SurahMetadata
+import com.example.ui.components.DownloadCounter
+import com.example.ui.components.VolumeBoostControlCard
 import com.example.ui.theme.AmiriFontFamily
+import com.example.ui.theme.QuranBorderLight
+import com.example.ui.theme.QuranCardLight
+import com.example.ui.theme.QuranElevatedLight
+import com.example.ui.theme.QuranGoldLight
+import com.example.ui.theme.QuranInkLight
+import com.example.ui.theme.QuranMutedLight
 import com.example.ui.theme.QuranPaperDark
+import com.example.ui.theme.QuranPaperLight
 import com.example.ui.theme.SanctuaryAmber
 import com.example.ui.theme.SanctuaryBorder
 import com.example.ui.theme.SanctuaryCard
@@ -125,6 +144,16 @@ fun EchoStudioScreen(
     isLoadingSurah: Boolean,
     surahLoadError: String?,
     quranFontSize: Float,
+    isReaderDarkMode: Boolean = true,
+    liveDownloadCount: Int = 4_050_280,
+    volumeBoostPercent: Int = 100,
+    offlineSurahCount: Int = QuranCatalog.preloadedSurahTexts.size,
+    isDownloadingAllQuran: Boolean = false,
+    quranOfflineStatusMessage: String? = null,
+    isSurahOfflineReady: (Int) -> Boolean = { QuranCatalog.preloadedSurahTexts.containsKey(it) },
+    onDownloadAllQuranOffline: () -> Unit = {},
+    onToggleReaderDarkMode: () -> Unit = {},
+    onChangeVolumeBoost: (Int) -> Unit = {},
     onToggleEcho: () -> Unit,
     onToggleRecording: () -> Unit,
     onTogglePlaySavedRecording: () -> Unit,
@@ -135,6 +164,7 @@ fun EchoStudioScreen(
     onToggleTranslation: () -> Unit,
     onOpenLanguagePicker: () -> Unit,
     onChangeFontSize: (Float) -> Unit,
+    onShareApp: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -142,13 +172,16 @@ fun EchoStudioScreen(
     var showSurahPicker by remember { mutableStateOf(false) }
     var showTafsirSheet by remember { mutableStateOf(false) }
     var showAdvancedSliders by remember { mutableStateOf(false) }
+    var showVolumeBoostPanel by remember { mutableStateOf(false) }
     var micPermissionDeniedMessage by remember { mutableStateOf(false) }
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
+    val permissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val micGranted = results[Manifest.permission.RECORD_AUDIO] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (micGranted) {
             micPermissionDeniedMessage = false
             pendingAction?.invoke()
         } else {
@@ -158,20 +191,85 @@ fun EchoStudioScreen(
     }
 
     fun runWithMicPermission(action: () -> Unit) {
-        val granted = ContextCompat.checkSelfPermission(
+        val micGranted = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        if (granted) {
+        val notifGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+
+        if (micGranted && notifGranted) {
             micPermissionDeniedMessage = false
             action()
+        } else if (micGranted) {
+            // Start Echo immediately while optionally requesting notification permission for background controls
+            micPermissionDeniedMessage = false
+            action()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                permissionsLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+            }
         } else {
             pendingAction = action
-            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            val toRequest = buildList {
+                add(Manifest.permission.RECORD_AUDIO)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifGranted) {
+                    add(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+            permissionsLauncher.launch(toRequest.toTypedArray())
         }
     }
 
     val isEchoRunning = processorState.isMonitoring && !processorState.isRecording
+
+    val readerPaperBg by animateColorAsState(
+        targetValue = if (isReaderDarkMode) QuranPaperDark else QuranPaperLight,
+        animationSpec = tween(260),
+        label = "reader_paper_bg"
+    )
+    val readerBorderColor by animateColorAsState(
+        targetValue = if (isReaderDarkMode) SanctuaryGold.copy(alpha = 0.5f) else QuranBorderLight,
+        animationSpec = tween(260),
+        label = "reader_border"
+    )
+    val readerChipBg by animateColorAsState(
+        targetValue = if (isReaderDarkMode) SanctuaryElevated else QuranElevatedLight,
+        animationSpec = tween(260),
+        label = "reader_chip_bg"
+    )
+    val readerAccentColor by animateColorAsState(
+        targetValue = if (isReaderDarkMode) SanctuaryGoldBright else QuranGoldLight,
+        animationSpec = tween(260),
+        label = "reader_accent"
+    )
+    val readerInkColor by animateColorAsState(
+        targetValue = if (isReaderDarkMode) SanctuaryIvory else QuranInkLight,
+        animationSpec = tween(260),
+        label = "reader_ink"
+    )
+    val readerMutedColor by animateColorAsState(
+        targetValue = if (isReaderDarkMode) SanctuarySage else QuranMutedLight,
+        animationSpec = tween(260),
+        label = "reader_muted"
+    )
+    val readerAyahCardBg by animateColorAsState(
+        targetValue = if (isReaderDarkMode) SanctuaryCard.copy(alpha = 0.65f) else QuranCardLight,
+        animationSpec = tween(260),
+        label = "reader_ayah_card_bg"
+    )
+    val readerAyahCardBorder by animateColorAsState(
+        targetValue = if (isReaderDarkMode) SanctuaryBorder else QuranBorderLight,
+        animationSpec = tween(260),
+        label = "reader_ayah_card_border"
+    )
+    val readerDividerColor by animateColorAsState(
+        targetValue = if (isReaderDarkMode) SanctuaryGold.copy(alpha = 0.25f) else QuranBorderLight,
+        animationSpec = tween(260),
+        label = "reader_divider"
+    )
 
     Column(
         modifier = modifier
@@ -183,13 +281,18 @@ fun EchoStudioScreen(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            DownloadCounter(baseCount = liveDownloadCount)
+
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = QuranPaperDark,
-                border = BorderStroke(1.2.dp, SanctuaryGold.copy(alpha = 0.5f)),
-                modifier = Modifier.fillMaxWidth()
+                color = readerPaperBg,
+                border = BorderStroke(1.2.dp, readerBorderColor),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("quran_reader_surface")
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
@@ -202,14 +305,14 @@ fun EchoStudioScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable { showSurahPicker = true }
-                                .background(SanctuaryElevated)
+                                .background(readerChipBg)
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                                 .testTag("select_surah_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.MenuBook,
+                                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                                 contentDescription = "اختر السورة",
-                                tint = SanctuaryGoldBright,
+                                tint = readerAccentColor,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.size(8.dp))
@@ -218,13 +321,13 @@ fun EchoStudioScreen(
                                 fontFamily = AmiriFontFamily,
                                 fontSize = 21.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = SanctuaryGoldBright
+                                color = readerAccentColor
                             )
                             Spacer(modifier = Modifier.size(4.dp))
                             Icon(
                                 imageVector = Icons.Rounded.ExpandMore,
                                 contentDescription = null,
-                                tint = SanctuarySage,
+                                tint = readerMutedColor,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -232,8 +335,8 @@ fun EchoStudioScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = SanctuaryGold.copy(alpha = 0.18f),
-                                border = BorderStroke(1.dp, SanctuaryGold.copy(alpha = 0.5f)),
+                                color = readerAccentColor.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, readerAccentColor.copy(alpha = 0.5f)),
                                 modifier = Modifier
                                     .clickable {
                                         onOpenTafsir()
@@ -244,7 +347,7 @@ fun EchoStudioScreen(
                                 Text(
                                     text = strings.tafsirButton,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = SanctuaryGoldBright,
+                                    color = readerAccentColor,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                                 )
@@ -256,7 +359,7 @@ fun EchoStudioScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.TextDecrease,
                                     contentDescription = "تصغير الخط",
-                                    tint = SanctuarySage
+                                    tint = readerMutedColor
                                 )
                             }
                             IconButton(
@@ -266,7 +369,7 @@ fun EchoStudioScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.TextIncrease,
                                     contentDescription = "تكبير الخط",
-                                    tint = SanctuaryGoldBright
+                                    tint = readerAccentColor
                                 )
                             }
                         }
@@ -276,7 +379,7 @@ fun EchoStudioScreen(
                     Text(
                         text = "${selectedSurah.revelationType} • ${QuranCatalog.toArabicDigits(selectedSurah.ayahCount)} آيات • فهرس ١١٤ سورة بالرسم العثماني",
                         style = MaterialTheme.typography.labelMedium,
-                        color = SanctuarySage
+                        color = readerMutedColor
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -287,6 +390,68 @@ fun EchoStudioScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        FilterChip(
+                            selected = !isReaderDarkMode,
+                            onClick = onToggleReaderDarkMode,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (isReaderDarkMode) {
+                                        Icons.Rounded.LightMode
+                                    } else {
+                                        Icons.Rounded.DarkMode
+                                    },
+                                    contentDescription = if (isReaderDarkMode) {
+                                        "التبديل إلى الوضع المضيء"
+                                    } else {
+                                        "التبديل إلى الوضع الداكن"
+                                    },
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = if (isReaderDarkMode) "الوضع المضيء" else "الوضع الداكن",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = QuranGoldLight,
+                                selectedLabelColor = QuranPaperLight,
+                                selectedLeadingIconColor = QuranPaperLight,
+                                containerColor = readerChipBg,
+                                labelColor = readerAccentColor,
+                                iconColor = readerAccentColor
+                            ),
+                            modifier = Modifier.testTag("toggle_reader_theme_button")
+                        )
+
+                        FilterChip(
+                            selected = showVolumeBoostPanel || volumeBoostPercent > 100,
+                            onClick = { showVolumeBoostPanel = !showVolumeBoostPanel },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                    contentDescription = "رفع الصوت",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = "رفع الصوت (${volumeBoostPercent}٪)",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = SanctuaryGold,
+                                selectedLabelColor = SanctuaryDeep,
+                                selectedLeadingIconColor = SanctuaryDeep,
+                                containerColor = readerChipBg,
+                                labelColor = readerAccentColor,
+                                iconColor = readerAccentColor
+                            ),
+                            modifier = Modifier.testTag("toggle_echo_volume_boost_chip")
+                        )
+
                         FilterChip(
                             selected = false,
                             onClick = onOpenLanguagePicker,
@@ -304,11 +469,78 @@ fun EchoStudioScreen(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                containerColor = SanctuaryElevated,
+                                containerColor = readerChipBg,
+                                labelColor = readerAccentColor,
+                                iconColor = readerAccentColor
+                            ),
+                            modifier = Modifier.testTag("reader_language_chip")
+                        )
+
+                        FilterChip(
+                            selected = false,
+                            onClick = onShareApp,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = strings.shareApp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = strings.shareApp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = SanctuaryEmerald.copy(alpha = 0.75f),
                                 labelColor = SanctuaryGoldBright,
                                 iconColor = SanctuaryGoldBright
                             ),
-                            modifier = Modifier.testTag("reader_language_chip")
+                            modifier = Modifier.testTag("reader_share_app_chip")
+                        )
+
+                        FilterChip(
+                            selected = offlineSurahCount >= 114,
+                            onClick = onDownloadAllQuranOffline,
+                            leadingIcon = {
+                                if (isDownloadingAllQuran) {
+                                    CircularProgressIndicator(
+                                        color = SanctuaryGoldBright,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (offlineSurahCount >= 114) {
+                                            Icons.Rounded.CloudDone
+                                        } else {
+                                            Icons.Rounded.CloudDownload
+                                        },
+                                        contentDescription = "تنزيل المصحف بدون نت",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = when {
+                                        isDownloadingAllQuran -> "جاري تنزيل المصحف..."
+                                        offlineSurahCount >= 114 -> "المصحف بدون نت ✓"
+                                        else -> "تنزيل بدون نت ($offlineSurahCount/١١٤)"
+                                    },
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = SanctuaryGold,
+                                selectedLabelColor = SanctuaryDeep,
+                                selectedLeadingIconColor = SanctuaryDeep,
+                                containerColor = SanctuaryEmerald.copy(alpha = 0.75f),
+                                labelColor = SanctuaryGoldBright,
+                                iconColor = SanctuaryGoldBright
+                            ),
+                            modifier = Modifier.testTag("download_all_quran_offline_chip")
                         )
 
                         if (appLanguage != AppLanguage.AR) {
@@ -341,8 +573,28 @@ fun EchoStudioScreen(
                         }
                     }
 
+                    AnimatedVisibility(visible = showVolumeBoostPanel) {
+                        Column {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            VolumeBoostControlCard(
+                                volumeBoostPercent = volumeBoostPercent,
+                                onChangeVolumeBoost = onChangeVolumeBoost
+                            )
+                        }
+                    }
+
+                    if (!quranOfflineStatusMessage.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = quranOfflineStatusMessage,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = readerAccentColor,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(10.dp))
-                    HorizontalDivider(color = SanctuaryGold.copy(alpha = 0.25f))
+                    HorizontalDivider(color = readerDividerColor)
                     Spacer(modifier = Modifier.height(12.dp))
 
                     if (selectedSurah.number != 1 && selectedSurah.number != 9) {
@@ -350,7 +602,7 @@ fun EchoStudioScreen(
                             text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
                             fontFamily = AmiriFontFamily,
                             fontSize = (quranFontSize - 1f).sp,
-                            color = SanctuaryGoldBright,
+                            color = readerAccentColor,
                             textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -366,7 +618,7 @@ fun EchoStudioScreen(
                                     .padding(vertical = 36.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator(color = SanctuaryGold)
+                                CircularProgressIndicator(color = readerAccentColor)
                             }
                         }
                         surahLoadError != null -> {
@@ -384,7 +636,7 @@ fun EchoStudioScreen(
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 TextButton(onClick = { onSelectSurah(selectedSurah.number) }) {
-                                    Text("إعادة المحاولة", color = SanctuaryGoldBright)
+                                    Text("إعادة المحاولة", color = readerAccentColor)
                                 }
                             }
                         }
@@ -400,14 +652,14 @@ fun EchoStudioScreen(
                                         modifier = Modifier.padding(bottom = 10.dp)
                                     ) {
                                         CircularProgressIndicator(
-                                            color = SanctuaryGold,
+                                            color = readerAccentColor,
                                             strokeWidth = 2.dp,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
                                             text = "${appLanguage.nativeName}...",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = SanctuaryGoldBright
+                                            color = readerAccentColor
                                         )
                                     }
                                 }
@@ -416,8 +668,8 @@ fun EchoStudioScreen(
                                         val translated = translationMap[ayah.numberInSurah]?.translatedText
                                         Surface(
                                             shape = RoundedCornerShape(14.dp),
-                                            color = SanctuaryCard.copy(alpha = 0.65f),
-                                            border = BorderStroke(1.dp, SanctuaryBorder),
+                                            color = readerAyahCardBg,
+                                            border = BorderStroke(1.dp, readerAyahCardBorder),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Column(
@@ -429,17 +681,17 @@ fun EchoStudioScreen(
                                                     fontFamily = AmiriFontFamily,
                                                     fontSize = quranFontSize.sp,
                                                     lineHeight = (quranFontSize * 1.65f).sp,
-                                                    color = SanctuaryIvory,
+                                                    color = readerInkColor,
                                                     textAlign = TextAlign.Right,
                                                     modifier = Modifier.fillMaxWidth()
                                                 )
                                                 if (!translated.isNullOrBlank()) {
-                                                    HorizontalDivider(color = SanctuaryGold.copy(alpha = 0.2f))
+                                                    HorizontalDivider(color = readerDividerColor)
                                                     Text(
                                                         text = "${ayah.numberInSurah}. $translated",
                                                         style = MaterialTheme.typography.bodyMedium,
                                                         lineHeight = 22.sp,
-                                                        color = SanctuaryGoldBright,
+                                                        color = readerAccentColor,
                                                         textAlign = if (appLanguage.isRtl) TextAlign.Right else TextAlign.Left,
                                                         modifier = Modifier.fillMaxWidth()
                                                     )
@@ -455,7 +707,7 @@ fun EchoStudioScreen(
                                         append(" ")
                                         withStyle(
                                             SpanStyle(
-                                                color = SanctuaryGoldBright,
+                                                color = readerAccentColor,
                                                 fontWeight = FontWeight.Bold
                                             )
                                         ) {
@@ -468,7 +720,7 @@ fun EchoStudioScreen(
                                     fontFamily = AmiriFontFamily,
                                     fontSize = quranFontSize.sp,
                                     lineHeight = (quranFontSize * 1.78f).sp,
-                                    color = SanctuaryIvory,
+                                    color = readerInkColor,
                                     textAlign = TextAlign.Justify
                                 )
                             }
@@ -625,7 +877,7 @@ fun EchoStudioScreen(
 
                 EffectSliderRow(
                     label = strings.micGainLabel,
-                    valueText = String.format("%.1fx", echoSettings.micGain),
+                    valueText = String.format(java.util.Locale.US, "%.1fx", echoSettings.micGain),
                     value = echoSettings.micGain,
                     valueRange = 0.5f..2.5f,
                     testTag = "slider_gain",
@@ -669,6 +921,33 @@ fun EchoStudioScreen(
                             onValueChange = { v ->
                                 onUpdateSettings { it.copy(delayMs = v.roundToInt()) }
                             }
+                        )
+                    }
+                }
+
+                if (processorState.isMonitoring || processorState.isPlayingRecording) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SanctuaryGold.copy(alpha = 0.16f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("echo_background_active_badge")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsActive,
+                            contentDescription = null,
+                            tint = SanctuaryGoldBright,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(
+                            text = "صدى الصوت يعمل بالخلفية ✓ — يمكنك تغيير النمط وشدة الصدى من شريط الإشعارات",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = SanctuaryGoldBright
                         )
                     }
                 }
@@ -721,19 +1000,36 @@ fun EchoStudioScreen(
             containerColor = SanctuaryCard,
             contentColor = SanctuaryIvory
         ) {
-            Text(
-                text = "فهرس سور القرآن الكريم (١١٤ سورة)",
-                style = MaterialTheme.typography.titleLarge,
-                color = SanctuaryGoldBright,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "فهرس سور القرآن ($offlineSurahCount/١١٤ بدون نت)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = SanctuaryGoldBright,
+                    fontWeight = FontWeight.Bold
+                )
+                if (offlineSurahCount < 114) {
+                    TextButton(onClick = onDownloadAllQuranOffline) {
+                        Text(
+                            text = if (isDownloadingAllQuran) "جاري التنزيل..." else "تنزيل الكل بدون نت",
+                            color = SanctuaryGoldBright,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
             LazyColumn(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.height(440.dp)
             ) {
                 items(QuranCatalog.surahs, key = { it.number }) { surah ->
-                    val isOfflineReady = QuranCatalog.preloadedSurahTexts.containsKey(surah.number)
+                    val isOfflineReady = isSurahOfflineReady(surah.number)
                     val isSelected = surah.number == selectedSurah.number
                     Surface(
                         shape = RoundedCornerShape(14.dp),
